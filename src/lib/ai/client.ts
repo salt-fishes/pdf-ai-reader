@@ -25,6 +25,8 @@ export type ProviderInput = {
   modelAllow: string[];
   apiKey?: string;
   clearKey?: boolean;
+  proxy?: string;
+  clearProxy?: boolean;
 };
 
 export async function saveProviderConfig(input: ProviderInput): Promise<ServerConfig> {

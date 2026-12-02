@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ProxyAgent } from "undici";
 import { config } from "./config";
+import { normalizeProxyUrl } from "./proxy";
 import type { ProviderConfigInput } from "./schemas";
 
 export type ProviderState = {
@@ -9,6 +11,8 @@ export type ProviderState = {
   apiKey: string;
   model: string;
   modelAllow: string[];
+  /** Optional HTTP(S) proxy for model requests. Empty means system default. */
+  proxy: string;
 };
 
 export const MODEL_RE = /^[a-zA-Z0-9._:/-]{1,96}$/;
@@ -31,6 +35,7 @@ function envProvider(): ProviderState {
     apiKey: config.ai.apiKey,
     model: config.ai.model,
     modelAllow: normalizeAllow(config.ai.modelAllow),
+    proxy: "",
   };
 }
 
@@ -43,6 +48,7 @@ function readProviderFile(): Partial<ProviderState> {
       apiKey: typeof raw.apiKey === "string" ? raw.apiKey : undefined,
       model: typeof raw.model === "string" ? raw.model : undefined,
       modelAllow: Array.isArray(raw.modelAllow) ? normalizeAllow(raw.modelAllow) : undefined,
+      proxy: typeof raw.proxy === "string" ? (normalizeProxyUrl(raw.proxy) ?? "") : undefined,
     };
   } catch {
     return {};
@@ -55,6 +61,7 @@ export const provider: ProviderState = {
   apiKey: fileProvider.apiKey !== undefined ? fileProvider.apiKey : envProvider().apiKey,
   model: fileProvider.model ?? envProvider().model,
   modelAllow: fileProvider.modelAllow ?? envProvider().modelAllow,
+  proxy: fileProvider.proxy ?? "",
 };
 let apiKeyFromFile = fileProvider.apiKey !== undefined;
 
@@ -62,6 +69,7 @@ async function writeProviderFile(next: {
   baseUrl: string;
   model: string;
   modelAllow: string[];
+  proxy: string;
   apiKey?: string;
 }): Promise<void> {
   await mkdir(config.dataDir, { recursive: true });
@@ -77,6 +85,32 @@ function hostOf(value: string): string {
   } catch {
     return "";
   }
+}
+
+let proxyAgent: ProxyAgent | null = null;
+let proxyAgentUrl = "";
+
+function providerDispatcher(): ProxyAgent | undefined {
+  if (!provider.proxy) return undefined;
+  if (!proxyAgent || proxyAgentUrl !== provider.proxy) {
+    if (proxyAgent) void proxyAgent.close().catch(() => undefined);
+    try {
+      proxyAgent = new ProxyAgent(provider.proxy);
+      proxyAgentUrl = provider.proxy;
+    } catch {
+      proxyAgent = null;
+      proxyAgentUrl = "";
+      return undefined;
+    }
+  }
+  return proxyAgent;
+}
+
+/** Model requests use the saved proxy, or the system default when none is set. */
+export function providerFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const dispatcher = providerDispatcher();
+  if (!dispatcher) return fetch(input, init);
+  return fetch(input, { ...init, dispatcher } as unknown as RequestInit);
 }
 
 export function publicConfig() {
@@ -99,6 +133,8 @@ export function publicConfig() {
     modelAllow: provider.modelAllow,
     hasKey: Boolean(provider.apiKey),
     keyHint: provider.apiKey ? provider.apiKey.slice(-4) : "",
+    hasProxy: Boolean(provider.proxy),
+    proxyHost: hostOf(provider.proxy),
     mock: config.mockAi,
     origin: config.appOrigin,
     budget: { input: 1_000_000, output: 8_000 },
@@ -144,6 +180,27 @@ export async function updateProvider(input: ProviderConfigInput): Promise<Provid
     }
   }
 
+  let runtimeProxy = provider.proxy;
+  let savedProxy = provider.proxy;
+  const providedProxy = input.proxy?.trim() ?? "";
+  if (input.clearProxy === true) {
+    runtimeProxy = "";
+    savedProxy = "";
+  } else if (providedProxy) {
+    const normalized = normalizeProxyUrl(providedProxy);
+    if (!normalized) {
+      return {
+        ok: false,
+        status: 400,
+        code: "invalid_proxy",
+        message: "代理地址不合法",
+        hint: "请使用 http:// 或 https:// 地址",
+      };
+    }
+    runtimeProxy = normalized;
+    savedProxy = normalized;
+  }
+
   let runtimeKey = provider.apiKey;
   let savedKey: string | undefined = apiKeyFromFile ? provider.apiKey : undefined;
   let keyCleared = false;
@@ -170,7 +227,7 @@ export async function updateProvider(input: ProviderConfigInput): Promise<Provid
   }
 
   try {
-    await writeProviderFile({ baseUrl, model, modelAllow, apiKey: savedKey });
+    await writeProviderFile({ baseUrl, model, modelAllow, proxy: savedProxy, apiKey: savedKey });
   } catch (error) {
     return {
       ok: false,
@@ -181,6 +238,11 @@ export async function updateProvider(input: ProviderConfigInput): Promise<Provid
     };
   }
   apiKeyFromFile = savedKey !== undefined;
-  Object.assign(provider, { baseUrl, apiKey: runtimeKey, model, modelAllow });
+  Object.assign(provider, { baseUrl, apiKey: runtimeKey, model, modelAllow, proxy: runtimeProxy });
+  if (!runtimeProxy && proxyAgent) {
+    void proxyAgent.close().catch(() => undefined);
+    proxyAgent = null;
+    proxyAgentUrl = "";
+  }
   return { ok: true, keyCleared, config: publicConfig() };
 }

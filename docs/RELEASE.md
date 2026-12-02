@@ -2,7 +2,7 @@
 
 ## 版本策略
 
-- 当前目标版本：`0.13.0`；`0.12.0` 已发布。下一版继续处理 `[Unreleased]` 中的产品化项。
+- 当前目标版本：`0.14.0`；`0.13.0` 已发布。下一版继续处理 `[Unreleased]` 中的产品化项。
 - SemVer：`MAJOR.MINOR.PATCH`。0.x 阶段 minor 加功能，patch 修问题。
 - `package.json` 是唯一版本源；用 `npm version X.Y.Z --no-git-tag-version` 同步 lockfile。
 - tag 格式 `vX.Y.Z`，使用 annotated tag；预发布用 `vX.Y.Z-rc.1` 并标记 pre-release。

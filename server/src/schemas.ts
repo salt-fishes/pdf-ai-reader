@@ -9,6 +9,8 @@ export const providerConfigSchema = z.object({
   modelAllow: z.array(modelName).max(64).optional(),
   apiKey: z.string().max(4096).optional(),
   clearKey: z.boolean().optional(),
+  proxy: z.string().trim().max(2048).optional(),
+  clearProxy: z.boolean().optional(),
 });
 
 export const ocrModelSchema = z.enum(["v6-tiny", "v6-small", "v6-medium"]);

@@ -63,6 +63,21 @@ test("settings closes from the close control and keeps a blurred backdrop", asyn
   await expect(dialog).toBeHidden();
 });
 
+test("model settings expose an optional proxy field", async ({ page }) => {
+  await openSample(page);
+  await page.locator('button[aria-label="设置"]').first().click();
+  const settings = page.getByRole("dialog", { name: "设置" });
+  await settings
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型服务", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "编辑", exact: true }).click();
+
+  const proxy = settings.getByLabel("网络代理（可选）");
+  await expect(proxy).toBeVisible();
+  await expect(proxy).toHaveAttribute("placeholder", /留空|已设置/);
+});
+
 test("privacy section opens the bundled privacy document", async ({ page }) => {
   await openSample(page);
   await page.locator('button[aria-label="设置"]').first().click();

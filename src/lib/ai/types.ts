@@ -134,6 +134,8 @@ export type ServerConfig = {
   mock?: boolean;
   origin?: string;
   hasKey: boolean;
+  hasProxy?: boolean;
+  proxyHost?: string;
   budget: { input: number; output: number };
   contextWindow: number;
 };

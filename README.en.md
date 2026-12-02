@@ -66,6 +66,8 @@ npm run build:installers  # NSIS .exe + wrapped MSI in release/
 
 Set `MOCK_AI=1` to stream a local mock answer without calling a real model.
 
+Configure Base URL, allowed models, API key and an optional HTTP(S) proxy in Settings → Model Service; leave the proxy blank to use the system default.
+
 ## Privacy
 
 - The main PDF is parsed locally and never uploaded as a file.

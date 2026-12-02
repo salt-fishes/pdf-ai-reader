@@ -141,7 +141,7 @@ EXE 与 MSI 都会先卸载旧版 NSIS/MSI，再安装新版，避免重复快�
 | `OCR_MODEL_BASE_URL` | tiny 模型默认下载镜像                               |
 | `OCR_MODEL`          | 默认 OCR 模型：`v6-tiny` / `v6-small` / `v6-medium` |
 
-也可以在 设置 → 模型服务 中配置 Base URL、允许列表、API Key 与费用单价。
+也可以在 设置 → 模型服务 中配置 Base URL、允许列表、API Key、网络代理与费用单价；代理留空时沿用系统默认。
 
 </details>
 

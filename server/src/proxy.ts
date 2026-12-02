@@ -1,5 +1,19 @@
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 
+/** Accept only HTTP(S) proxy URLs; credentials, if present, stay in the URL. */
+export function normalizeProxyUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname) return null;
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Node's fetch ignores the Windows proxy settings that Electron's net module
  * follows. Electron resolves the system proxy and passes it in HTTPS_PROXY;

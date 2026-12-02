@@ -72,6 +72,8 @@ export function ModelSection() {
   const [modelDraft, setModelDraft] = useState("");
   const [allowDraft, setAllowDraft] = useState("");
   const [clearKey, setClearKey] = useState(false);
+  const [proxyDraft, setProxyDraft] = useState("");
+  const [clearProxy, setClearProxy] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const autoOpened = useRef(false);
   const [pricingDraft, setPricingDraft] = useState(DEFAULT_PRICING);
@@ -84,6 +86,8 @@ export function ModelSection() {
     setBaseUrl(config.baseUrl ?? "");
     setModelDraft(config.model);
     setAllowDraft((config.modelAllow ?? []).join(", "));
+    setProxyDraft("");
+    setClearProxy(false);
     if (!autoOpened.current && !config.hasKey && !config.mock) {
       autoOpened.current = true;
       setEditorOpen(true);
@@ -112,6 +116,8 @@ export function ModelSection() {
     setAllowDraft((config.modelAllow ?? []).join(", "));
     setApiKey("");
     setClearKey(false);
+    setProxyDraft("");
+    setClearProxy(false);
     setShowKey(false);
   };
 
@@ -159,10 +165,14 @@ export function ModelSection() {
         modelAllow: splitModels(allowDraft),
         apiKey: apiKey.trim() || undefined,
         clearKey,
+        proxy: proxyDraft.trim() || undefined,
+        clearProxy,
       });
       const next = await refreshConfig();
       setApiKey("");
       setClearKey(false);
+      setProxyDraft("");
+      setClearProxy(false);
       setShowKey(false);
       if (next) {
         setBaseUrl(next.baseUrl ?? baseUrl);
@@ -336,6 +346,46 @@ export function ModelSection() {
                 ) : (
                   <button className={styles.linkButton} onClick={() => setClearKey(true)}>
                     清除已保存的密钥
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>网络代理（可选）</span>
+              <input
+                className={styles.input}
+                value={proxyDraft}
+                onChange={(event) => {
+                  setProxyDraft(event.target.value);
+                  if (event.target.value) setClearProxy(false);
+                }}
+                placeholder={
+                  clearProxy
+                    ? "保存后恢复系统默认网络设置"
+                    : config?.hasProxy
+                      ? `已设置 ${config.proxyHost || "代理"}，留空保持不变`
+                      : "http://127.0.0.1:7890（留空使用系统默认）"
+                }
+                spellCheck={false}
+              />
+              <span className={styles.fieldHint}>
+                {clearProxy
+                  ? "保存后清除代理，模型请求恢复系统默认网络设置。"
+                  : config?.hasProxy
+                    ? `当前代理：${config.proxyHost || "已设置"}。需要更换时输入新地址。`
+                    : "留空使用系统默认代理；仅影响模型服务请求，支持 http:// 或 https://。"}
+              </span>
+            </label>
+            {config?.hasProxy ? (
+              <div className={`${styles.field} ${styles.keyActions}`}>
+                {clearProxy ? (
+                  <button className={styles.linkButton} onClick={() => setClearProxy(false)}>
+                    撤销清除
+                  </button>
+                ) : (
+                  <button className={styles.linkButton} onClick={() => setClearProxy(true)}>
+                    清除代理
                   </button>
                 )}
               </div>

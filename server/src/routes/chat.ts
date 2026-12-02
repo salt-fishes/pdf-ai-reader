@@ -4,7 +4,7 @@ import { isJsonRequest, jsonError } from "../http";
 import { getToolset } from "../mcp";
 import { agentChatResponse } from "../mcp/response";
 import { mockChat, validateMessages } from "../mock";
-import { MODEL_RE, provider } from "../provider";
+import { MODEL_RE, provider, providerFetch } from "../provider";
 import { chatSchema, type ChatInput } from "../schemas";
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
@@ -111,7 +111,7 @@ export function registerChatRoute(app: Hono): void {
 
     let upstream: Response;
     try {
-      upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
+      upstream = await providerFetch(`${provider.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${provider.apiKey}`,

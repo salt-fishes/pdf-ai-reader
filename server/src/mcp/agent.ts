@@ -1,4 +1,4 @@
-import { provider } from "../provider";
+import { provider, providerFetch } from "../provider";
 import type { ChatMessage } from "../mock";
 import { toOpenAiTools } from "./openai";
 import type { Toolset } from "./types";
@@ -217,7 +217,7 @@ export async function runAgentChat(options: {
     const forceAnswer = round === MAX_TOOL_ROUNDS;
     let response: Response;
     try {
-      response = await fetch(`${provider.baseUrl}/chat/completions`, {
+      response = await providerFetch(`${provider.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${provider.apiKey}`,

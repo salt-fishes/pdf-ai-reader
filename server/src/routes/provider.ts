@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { config } from "../config";
 import { isJsonRequest, jsonError } from "../http";
-import { provider, publicConfig, updateProvider, MOCK_MODELS } from "../provider";
+import { provider, providerFetch, publicConfig, updateProvider, MOCK_MODELS } from "../provider";
 import { providerConfigSchema } from "../schemas";
 
 export function registerProviderRoutes(app: Hono): void {
@@ -44,7 +44,7 @@ export function registerProviderRoutes(app: Hono): void {
       );
     }
     try {
-      const upstream = await fetch(`${provider.baseUrl}/models`, {
+      const upstream = await providerFetch(`${provider.baseUrl}/models`, {
         headers: { Authorization: `Bearer ${provider.apiKey}` },
         signal: AbortSignal.timeout(12_000),
       });
