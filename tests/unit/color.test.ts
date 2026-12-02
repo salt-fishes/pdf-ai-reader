@@ -5,6 +5,7 @@ import {
   COLOR_MODES,
   getColorMode,
   isColorMode,
+  resolveColorMode,
 } from "../../src/lib/reading/color";
 
 describe("color modes", () => {
@@ -18,6 +19,7 @@ describe("color modes", () => {
   it("keeps chrome and filter definitions for every mode", () => {
     expect(COLOR_MODES.map((mode) => mode.id)).toEqual([
       "original",
+      "system",
       "invert",
       "smart",
       "grayscale",
@@ -27,6 +29,12 @@ describe("color modes", () => {
     expect(getColorMode("original").effect.filter).toBeNull();
     expect(getColorMode("grayscale").effect.filter).toContain("grayscale");
     expect(getColorMode("eye").effect.overlay?.blend).toBe("multiply");
+  });
+
+  it("resolves the system mode against the interface theme", () => {
+    expect(resolveColorMode("system", false)).toBe("original");
+    expect(resolveColorMode("system", true)).toBe("smart");
+    expect(resolveColorMode("eye", true)).toBe("eye");
   });
 
   it("clamps the intensity to the supported range", () => {
@@ -39,6 +47,7 @@ describe("color modes", () => {
 
   it("rejects unknown persisted values", () => {
     expect(isColorMode("smart")).toBe(true);
+    expect(isColorMode("system")).toBe(true);
     expect(isColorMode("night")).toBe(false);
     expect(isColorMode(null)).toBe(false);
   });

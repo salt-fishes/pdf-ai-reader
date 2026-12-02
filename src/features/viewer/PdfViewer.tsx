@@ -3,7 +3,9 @@ import { getActiveDocument, getPageSize } from "../../lib/pdf/pdf";
 import { PDF_TO_CSS_UNITS } from "../../lib/pdf/units";
 import { loadPageMetrics, savePageMetrics } from "../../lib/storage/db";
 import { pickPdfFile } from "../../lib/openFile";
+import { resolveColorMode } from "../../lib/reading/color";
 import { PdfFileMark } from "../../components/icons/SparkleIcon";
+import { useSystemDark } from "../appearance/useSystemDark";
 import { useOcr } from "../ocr/useOcrStore";
 import { useTabs } from "../tabs/useTabStore";
 import { pageAnchorMemory, useViewer } from "./useViewerStore";
@@ -114,12 +116,14 @@ export function PdfViewer() {
   const progress = useViewer((state) => state.progress);
   const error = useViewer((state) => state.error);
   const colorMode = useViewer((state) => state.colorMode);
+  const systemDark = useSystemDark();
+  const resolvedColorMode = resolveColorMode(colorMode, systemDark);
   const surface =
-    colorMode === "eye"
+    resolvedColorMode === "eye"
       ? styles.eye
-      : colorMode === "grayscale"
+      : resolvedColorMode === "grayscale"
         ? styles.gray
-        : colorMode === "invert" || colorMode === "smart"
+        : resolvedColorMode === "invert" || resolvedColorMode === "smart"
           ? styles.night
           : "";
   const scrollTarget = useViewer((state) => state.scrollTarget);
@@ -749,6 +753,7 @@ export function PdfViewer() {
               zoom={zoom}
               visible={page >= renderRange.start + 1 && page <= renderRange.end}
               sizeHint={pageSizes[page - 1] ?? sizeHint}
+              systemDark={systemDark}
             />
           );
         })}

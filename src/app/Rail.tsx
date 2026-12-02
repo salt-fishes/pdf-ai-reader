@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/icons/Icon";
-import { getColorMode } from "../lib/reading/color";
+import { getColorMode, resolveColorMode } from "../lib/reading/color";
 import { ColorModeControl } from "../features/viewer/ColorModeControl";
+import { useSystemDark } from "../features/appearance/useSystemDark";
 import { useViewer } from "../features/viewer/useViewerStore";
 import styles from "./Chrome.module.css";
 
@@ -15,6 +16,8 @@ export function Rail({ onOpenSettings, onOpenShortcuts }: Props) {
   const toggleSidebar = useViewer((state) => state.toggleSidebar);
   const hasDoc = useViewer((state) => Boolean(state.docHash));
   const colorMode = useViewer((state) => state.colorMode);
+  const systemDark = useSystemDark();
+  const resolvedColorMode = resolveColorMode(colorMode, systemDark);
   const color = getColorMode(colorMode);
   const [colorOpen, setColorOpen] = useState(false);
   const colorRef = useRef<HTMLDivElement>(null);
@@ -82,7 +85,9 @@ export function Rail({ onOpenSettings, onOpenShortcuts }: Props) {
           title={`色彩模式：${color.label}`}
         >
           <Icon
-            name={colorMode === "smart" || colorMode === "invert" ? "moon" : "theme"}
+            name={
+              resolvedColorMode === "smart" || resolvedColorMode === "invert" ? "moon" : "theme"
+            }
             size={16}
           />
         </button>

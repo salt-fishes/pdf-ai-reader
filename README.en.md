@@ -28,8 +28,10 @@ Wenshu is a local-first PDF reader that keeps reading and conversation on the sa
 - Virtualized pages, true-DPR canvas, 100% = 96dpi, fit width / fit page.
 - Ctrl + wheel zooms around the pointer without moving the current reading position.
 - Every shortcut can be re-recorded in the shortcuts panel with conflict checks and reset-to-default.
-- Color modes: original / invert / smart dark / grayscale / eye-care with intensity.
+- Color modes: original / follow system / invert / smart dark / grayscale / eye-care with intensity; follow system switches between original and smart dark with the OS theme.
 - Password PDFs, recent documents, thumbnails, outline, internal and external links.
+- Multi-tab reading with per-document page, zoom and color state; overflowing tabs scroll, and each tab closes by button, middle click or Delete.
+- Side-by-side comparison: More menu → Open in new window, then tile the two windows.
 - Full-text search with text-layer highlights, persistent highlights and Markdown/JSON export.
 - Context: current page, all pages, ranges, TOC chapters, selection, page/region screenshots, attachments and quoted messages.
 - Local BM25 filtering and map-reduce summaries with progress and cancellation.

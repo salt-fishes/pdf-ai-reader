@@ -8,6 +8,10 @@ import { useViewer } from "../viewer/useViewerStore";
 
 export const SHARED_AI_WORKSPACE_ID = "workspace:shared";
 
+/** Compare windows are single-document views; they must never overwrite the main tab snapshot. */
+const compareWindow =
+  typeof window !== "undefined" && new URLSearchParams(window.location.search).has("compare");
+
 export type PdfTabSource =
   | { kind: "file"; file: File; previousHash?: string }
   | { kind: "recent"; hash: string; name: string }
@@ -44,6 +48,7 @@ type TabState = {
   openRecentTab: (hash: string, name: string) => Promise<string | null>;
   activateTab: (id: string) => Promise<void>;
   closeTab: (id: string) => Promise<void>;
+  reorderTabs: (draggedId: string, targetId: string, position: "before" | "after") => void;
   setTabAiMode: (id: string, mode: PdfTab["aiMode"]) => void;
   restoreTabs: () => Promise<void>;
   relinkTab: (id: string, file: File) => void;
@@ -250,7 +255,7 @@ export const useTabs = create<TabState>((set, get) => {
       activationEpoch += 1;
       set({ tabs: [], activeTabId: null });
       await useViewer.getState().closeDocument();
-      saveTabSnapshot([], null);
+      if (!compareWindow) saveTabSnapshot([], null);
     },
 
     openFileTab: (file) => {
@@ -345,15 +350,31 @@ export const useTabs = create<TabState>((set, get) => {
         workspaceId: aiMode === "shared" ? SHARED_AI_WORKSPACE_ID : `workspace:${id}`,
       });
     },
+
+    reorderTabs: (draggedId, targetId, position) => {
+      if (draggedId === targetId) return;
+      const tabs = get().tabs;
+      const from = tabs.findIndex((tab) => tab.id === draggedId);
+      if (from < 0 || !tabs.some((tab) => tab.id === targetId)) return;
+      const next = [...tabs];
+      const [moved] = next.splice(from, 1);
+      let to = next.findIndex((tab) => tab.id === targetId);
+      if (to < 0) return;
+      if (position === "after") to += 1;
+      next.splice(to, 0, moved);
+      set({ tabs: next });
+    },
   };
 });
 
 let tabSaveTimer: ReturnType<typeof setTimeout> | null = null;
 const persistTabs = () => {
+  if (compareWindow) return;
   const state = useTabs.getState();
   saveTabSnapshot(state.tabs, state.activeTabId);
 };
 const persistTabsOnHide = () => {
+  if (compareWindow) return;
   useViewer.getState().flushPosition();
   const state = useTabs.getState();
   const viewer = useViewer.getState();
@@ -376,6 +397,7 @@ const persistTabsOnHide = () => {
   saveTabSnapshot(tabs, state.activeTabId);
 };
 useTabs.subscribe((state, previous) => {
+  if (compareWindow) return;
   if (state.tabs === previous.tabs && state.activeTabId === previous.activeTabId) return;
   if (tabSaveTimer) clearTimeout(tabSaveTimer);
   tabSaveTimer = setTimeout(() => {

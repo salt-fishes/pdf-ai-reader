@@ -5,8 +5,10 @@ import {
   COLOR_INTENSITY_MIN,
   COLOR_MODES,
   getColorMode,
+  resolveColorMode,
   type ColorMode,
 } from "../../lib/reading/color";
+import { useSystemDark } from "../appearance/useSystemDark";
 import { useViewer } from "./useViewerStore";
 import styles from "./ColorModeControl.module.css";
 
@@ -21,8 +23,10 @@ export function ColorModeControl({ className, compact = false }: Props) {
   const colorIntensity = useViewer((state) => state.colorIntensity);
   const setColorMode = useViewer((state) => state.setColorMode);
   const setColorIntensity = useViewer((state) => state.setColorIntensity);
+  const systemDark = useSystemDark();
   const active = getColorMode(colorMode);
-  const disabled = colorMode === "original";
+  const resolvedMode = resolveColorMode(colorMode, systemDark);
+  const disabled = resolvedMode === "original";
   const fill = `${((colorIntensity - COLOR_INTENSITY_MIN) / (COLOR_INTENSITY_MAX - COLOR_INTENSITY_MIN)) * 100}%`;
   const imageFilter = (id: ColorMode) => {
     if (id === "invert") return "invert(1)";
@@ -48,28 +52,45 @@ export function ColorModeControl({ className, compact = false }: Props) {
               title={mode.hint}
             >
               <span className={styles.preview} aria-hidden="true">
-                <span
-                  className={styles.previewPage}
-                  style={{ filter: mode.effect.filter ?? undefined }}
-                >
-                  <span className={styles.previewLines}>
-                    <i className={styles.previewLine} style={{ width: "74%" }} />
-                    <i className={styles.previewLine} style={{ width: "58%" }} />
-                    <i className={styles.previewLine} style={{ width: "66%" }} />
-                    <i className={styles.previewLine} style={{ width: "42%" }} />
+                {mode.id === "system" ? (
+                  <span className={styles.systemPreview}>
+                    <span className={styles.systemLight}>
+                      <i style={{ width: "78%" }} />
+                      <i style={{ width: "54%" }} />
+                      <i style={{ width: "66%" }} />
+                    </span>
+                    <span className={styles.systemDark}>
+                      <i style={{ width: "70%" }} />
+                      <i style={{ width: "46%" }} />
+                      <i style={{ width: "60%" }} />
+                    </span>
                   </span>
-                </span>
-                <i className={styles.previewImage} style={{ filter: imageFilter(mode.id) }} />
-                {overlay ? (
-                  <i
-                    className={styles.previewTint}
-                    style={{
-                      background: overlay.color,
-                      opacity: overlay.alpha,
-                      mixBlendMode: overlay.blend as CSSProperties["mixBlendMode"],
-                    }}
-                  />
-                ) : null}
+                ) : (
+                  <>
+                    <span
+                      className={styles.previewPage}
+                      style={{ filter: mode.effect.filter ?? undefined }}
+                    >
+                      <span className={styles.previewLines}>
+                        <i className={styles.previewLine} style={{ width: "74%" }} />
+                        <i className={styles.previewLine} style={{ width: "58%" }} />
+                        <i className={styles.previewLine} style={{ width: "66%" }} />
+                        <i className={styles.previewLine} style={{ width: "42%" }} />
+                      </span>
+                    </span>
+                    <i className={styles.previewImage} style={{ filter: imageFilter(mode.id) }} />
+                    {overlay ? (
+                      <i
+                        className={styles.previewTint}
+                        style={{
+                          background: overlay.color,
+                          opacity: overlay.alpha,
+                          mixBlendMode: overlay.blend as CSSProperties["mixBlendMode"],
+                        }}
+                      />
+                    ) : null}
+                  </>
+                )}
                 {selected ? (
                   <span className={styles.check}>
                     <Icon name="check" size={14} />

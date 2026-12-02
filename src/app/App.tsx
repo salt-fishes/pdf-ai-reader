@@ -27,6 +27,7 @@ import { useShortcutsStore } from "../features/shortcuts/useShortcutsStore";
 import { useHotkeys, type Hotkey } from "../hooks/useHotkeys";
 import { pickPdfFile } from "../lib/openFile";
 import {
+  compareWindowRequest,
   fileFromDesktopPayload,
   isDesktop,
   markRendererReady,
@@ -54,6 +55,7 @@ const SettingsWorkspace = lazy(() =>
 );
 
 export function App() {
+  const compareRequest = useMemo(() => compareWindowRequest(), []);
   const docHash = useViewer((state) => state.docHash);
   const currentPage = useViewer((state) => state.currentPage);
   const colorMode = useViewer((state) => state.colorMode);
@@ -125,8 +127,16 @@ export function App() {
   }, [bootstrap]);
 
   useEffect(() => {
+    if (compareRequest) {
+      void useTabs.getState().openRecentTab(compareRequest.hash, compareRequest.name || "对比文档");
+      return;
+    }
     void restoreTabs();
-  }, [restoreTabs]);
+  }, [compareRequest, restoreTabs]);
+
+  useEffect(() => {
+    document.title = compareRequest ? "文疏 · 对比阅读" : "文疏 · PDF 阅读器";
+  }, [compareRequest]);
 
   useEffect(() => {
     const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -151,6 +161,7 @@ export function App() {
   // Register the listener before telling main that the renderer is ready; any
   // file that arrives earlier stays in the one-slot pending queue.
   useEffect(() => {
+    if (compareRequest) return;
     const openPayload = (payload: DesktopPdfPayload) => {
       openFileTab(fileFromDesktopPayload(payload));
     };
@@ -160,7 +171,7 @@ export function App() {
       if (payload) openPayload(payload);
     });
     return unsubscribe;
-  }, [openFileTab]);
+  }, [compareRequest, openFileTab]);
 
   // Ctrl/⌘ + wheel is reserved for document zoom. Outside the reader there is
   // nothing to scale, so stop Chromium from zooming the whole application UI.
@@ -381,6 +392,7 @@ export function App() {
         onOpenSettings={openSettings}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenSearch={() => useViewer.getState().openSearch()}
+        compareMode={Boolean(compareRequest)}
       />
       <div className={styles.body}>
         <Rail onOpenSettings={openSettings} onOpenShortcuts={() => setShortcutsOpen(true)} />

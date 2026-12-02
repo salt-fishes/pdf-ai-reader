@@ -1,4 +1,7 @@
-export type ColorMode = "original" | "invert" | "smart" | "grayscale" | "eye";
+export type ColorMode = "original" | "system" | "invert" | "smart" | "grayscale" | "eye";
+
+/** A color mode with any OS/interface preference resolved to a concrete effect. */
+export type ResolvedColorMode = Exclude<ColorMode, "system">;
 
 export type ChromeTheme = "paper" | "eye" | "night";
 
@@ -25,6 +28,13 @@ export const COLOR_MODES: ColorModeMeta[] = [
     id: "original",
     label: "原色",
     hint: "完全保留 PDF 的原始配色",
+    effect: { filter: null },
+    chrome: "paper",
+  },
+  {
+    id: "system",
+    label: "跟随系统",
+    hint: "系统浅色时用原色，深色时用智能暗色",
     effect: { filter: null },
     chrome: "paper",
   },
@@ -65,6 +75,12 @@ export const COLOR_MODES: ColorModeMeta[] = [
 
 export function getColorMode(id: ColorMode): ColorModeMeta {
   return COLOR_MODES.find((mode) => mode.id === id) ?? COLOR_MODES[0];
+}
+
+/** Resolve a preference against the current app interface (light or dark). */
+export function resolveColorMode(mode: ColorMode, dark: boolean): ResolvedColorMode {
+  if (mode !== "system") return mode;
+  return dark ? "smart" : "original";
 }
 
 export function colorModeFromTheme(theme?: string): ColorMode {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandMark, SparkleIcon } from "../components/icons/SparkleIcon";
 import { Icon } from "../components/icons/Icon";
+import { isDesktop, openCompareWindow } from "../lib/desktop";
 import { pickPdfFile } from "../lib/openFile";
 import { useViewer } from "../features/viewer/useViewerStore";
 import { useAssistant } from "../features/assistant/useAssistantStore";
@@ -12,10 +13,17 @@ type Props = {
   onOpenSettings: () => void;
   onOpenShortcuts: () => void;
   onOpenSearch: () => void;
+  compareMode?: boolean;
 };
 
-export function Header({ onOpenSettings, onOpenShortcuts, onOpenSearch }: Props) {
+export function Header({
+  onOpenSettings,
+  onOpenShortcuts,
+  onOpenSearch,
+  compareMode = false,
+}: Props) {
   const docName = useViewer((state) => state.docName);
+  const docHash = useViewer((state) => state.docHash);
   const numPages = useViewer((state) => state.numPages);
   const currentPage = useViewer((state) => state.currentPage);
   const zoom = useViewer((state) => state.zoom);
@@ -29,6 +37,7 @@ export function Header({ onOpenSettings, onOpenShortcuts, onOpenSearch }: Props)
   const zoomBy = useViewer((state) => state.zoomBy);
   const requestFit = useViewer((state) => state.requestFit);
   const setZoom = useViewer((state) => state.setZoom);
+  const desktop = isDesktop();
 
   const status = useAssistant((state) => state.status);
   const openFrom = useAssistant((state) => state.openFrom);
@@ -94,12 +103,13 @@ export function Header({ onOpenSettings, onOpenShortcuts, onOpenSearch }: Props)
       {tabs.length ? (
         <PdfTabStrip />
       ) : (
-        <div className={styles.docTitle} title={docName || "未打开文档"}>
-          {docName ? `${docName}${numPages ? ` · ${numPages} 页` : ""}` : "未打开文档"}
-        </div>
+        <>
+          <div className={styles.docTitle} title={docName || "未打开文档"}>
+            {docName ? `${docName}${numPages ? ` · ${numPages} 页` : ""}` : "未打开文档"}
+          </div>
+          <div className={styles.spacer} />
+        </>
       )}
-
-      <div className={styles.spacer} />
 
       {numPages ? (
         <>
@@ -243,6 +253,29 @@ export function Header({ onOpenSettings, onOpenShortcuts, onOpenSearch }: Props)
                   <span className={styles.menuRecentPages}>{item.pages} 页</span>
                 </button>
               ))}
+              {desktop && docHash && !compareMode ? (
+                <>
+                  <div className={styles.menuSep} />
+                  <button
+                    className={styles.menuItem}
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void openCompareWindow(docHash, docName).catch((error) => {
+                        useAssistant
+                          .getState()
+                          .notify(
+                            error instanceof Error ? error.message : "无法打开对比窗口",
+                            "error",
+                          );
+                      });
+                    }}
+                  >
+                    <Icon name="float" size={14} />
+                    在新窗口打开
+                  </button>
+                </>
+              ) : null}
               <button
                 className={styles.menuItem}
                 role="menuitem"

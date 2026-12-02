@@ -43,6 +43,9 @@ const TITLEBAR_COLORS = {
 let serverProcess = null;
 let window = null;
 let rendererReady = false;
+const compareWindows = new Set();
+/** Shared by every window so the local proxy and app URL start only once. */
+let appUrlPromise = null;
 /** One-slot queue shared by startup and second-instance file opens. */
 let pendingPdf = null;
 /** Startup path, read lazily after the app is ready. */
@@ -319,6 +322,14 @@ ipcMain.handle("app:open-data-folder", async () => {
   if (result) throw new Error(result);
 });
 
+ipcMain.handle("app:open-compare-window", async (event, request) => {
+  if (!BrowserWindow.fromWebContents(event.sender)) return;
+  const hash = typeof request?.hash === "string" ? request.hash.trim().slice(0, 128) : "";
+  if (!hash) throw new Error("缺少要对比的文档标识。");
+  const name = typeof request?.name === "string" ? request.name.slice(0, 512) : "";
+  await createCompareWindow({ hash, name });
+});
+
 ipcMain.handle("app:take-pending-pdf", async () => consumePendingPdf());
 
 ipcMain.on("app:renderer-ready", (event) => {
@@ -408,9 +419,20 @@ async function startServer() {
   return APP_ORIGIN;
 }
 
-async function createWindow() {
-  const started = Date.now();
-  window = new BrowserWindow({
+function ensureAppUrl() {
+  if (!appUrlPromise) {
+    appUrlPromise = (async () => {
+      const origin = await startServer();
+      // A build nonce keeps same-version rebuilds from serving a cached index.html.
+      const build = isDev ? "" : `&build=${Date.now()}`;
+      return isDev ? origin : `${origin}/?v=${encodeURIComponent(app.getVersion())}${build}`;
+    })();
+  }
+  return appUrlPromise;
+}
+
+function windowOptions(overrides = {}) {
+  return {
     width: 1440,
     height: 920,
     minWidth: 1024,
@@ -433,22 +455,16 @@ async function createWindow() {
       sandbox: true,
       spellcheck: false,
     },
-  });
+    ...overrides,
+  };
+}
 
-  window.once("ready-to-show", () => window?.show());
-  window.webContents.on("did-start-loading", () => {
-    rendererReady = false;
-  });
-  window.on("closed", () => {
-    rendererReady = false;
-    window = null;
-  });
-
-  window.webContents.setWindowOpenHandler(({ url }) => {
+function wireWindow(win) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  window.webContents.on("will-navigate", (event, url) => {
+  win.webContents.on("will-navigate", (event, url) => {
     try {
       const allowed = new URL(DEV_URL ?? APP_ORIGIN).origin;
       if (new URL(url).origin !== allowed) event.preventDefault();
@@ -456,20 +472,59 @@ async function createWindow() {
       event.preventDefault();
     }
   });
+}
+
+async function createWindow() {
+  const started = Date.now();
+  const win = new BrowserWindow(windowOptions());
+  window = win;
+
+  win.once("ready-to-show", () => win.show());
+  win.webContents.on("did-start-loading", () => {
+    if (window === win) rendererReady = false;
+  });
+  win.on("closed", () => {
+    if (window !== win) return;
+    rendererReady = false;
+    window = null;
+  });
+  wireWindow(win);
 
   // Show the branded shell immediately; the local proxy starts in parallel.
-  const serverReady = startServer();
-  await window.loadURL(SPLASH_URL);
+  const appUrlReady = ensureAppUrl();
+  await win.loadURL(SPLASH_URL);
   const splashAt = Date.now() - started;
-  const origin = await serverReady;
+  const appUrl = await appUrlReady;
   const serverAt = Date.now() - started;
   // Include the app version in the initial URL so an older Chromium cache
   // cannot keep serving the previous release's index.html after an update.
-  const appUrl = isDev ? origin : `${origin}/?v=${encodeURIComponent(app.getVersion())}`;
-  await window.loadURL(appUrl);
+  await win.loadURL(appUrl);
   console.log(
     `[startup] splash ${splashAt}ms · proxy ${serverAt}ms · app ${Date.now() - started}ms`,
   );
+}
+
+async function createCompareWindow({ hash, name }) {
+  const appUrl = await ensureAppUrl();
+  const url = new URL(appUrl);
+  url.searchParams.set("compare", hash);
+  if (name) url.searchParams.set("compareName", name);
+
+  const win = new BrowserWindow(
+    windowOptions({
+      width: 1180,
+      height: 900,
+      minWidth: 900,
+      minHeight: 640,
+      title: "文疏 · 对比阅读",
+    }),
+  );
+  compareWindows.add(win);
+  win.once("ready-to-show", () => win.show());
+  win.on("closed", () => compareWindows.delete(win));
+  wireWindow(win);
+  await win.loadURL(url.toString());
+  return win;
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -477,6 +532,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", async (_event, argv) => {
+    if (!window) await createWindow();
     if (!window) return;
     if (window.isMinimized()) window.restore();
     window.focus();

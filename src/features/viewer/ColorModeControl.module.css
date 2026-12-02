@@ -7,7 +7,7 @@
 
 .modes {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 
@@ -75,6 +75,42 @@
   height: 38%;
   border-radius: 2px;
   background: linear-gradient(135deg, #ff7a59, #ffb35c 58%, #fffdf7);
+}
+
+.systemPreview {
+  position: absolute;
+  inset: 3px;
+  display: flex;
+  gap: 2px;
+}
+
+.systemLight,
+.systemDark {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  padding: 22% 4px 4px;
+  border-radius: 3px;
+}
+
+.systemLight {
+  background: #fff;
+  color: #453f4c;
+}
+
+.systemDark {
+  background: #17151c;
+  color: #ece8e2;
+}
+
+.systemLight i,
+.systemDark i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.62;
 }
 
 .previewLine {

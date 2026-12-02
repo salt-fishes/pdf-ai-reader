@@ -48,6 +48,7 @@ export type DesktopBridge = {
   onOpenPdf?: (callback: (payload: DesktopPdfPayload) => void) => () => void;
   rendererReady?: () => void;
   openDataFolder?: () => Promise<void>;
+  openCompareWindow?: (request: { hash: string; name: string }) => Promise<void>;
 };
 
 declare global {
@@ -104,6 +105,24 @@ export async function openDataFolder(): Promise<void> {
   const bridge = desktopBridge();
   if (!bridge?.openDataFolder) throw new Error("只有桌面版可以打开数据文件夹。");
   await bridge.openDataFolder();
+}
+
+/** Open a second, single-document window for side-by-side comparison. */
+export async function openCompareWindow(hash: string, name: string): Promise<void> {
+  const bridge = desktopBridge();
+  if (!bridge?.openCompareWindow) throw new Error("只有桌面版可以打开对比窗口。");
+  await bridge.openCompareWindow({ hash, name });
+}
+
+export type CompareWindowRequest = { hash: string; name: string };
+
+/** Read the compare-window parameters from the current URL. */
+export function compareWindowRequest(): CompareWindowRequest | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const hash = params.get("compare")?.trim();
+  if (!hash) return null;
+  return { hash, name: params.get("compareName")?.trim() ?? "" };
 }
 
 /** Convert the IPC payload into the File shape the reader already accepts. */

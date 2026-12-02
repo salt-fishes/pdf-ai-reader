@@ -666,7 +666,7 @@ export const useViewer = create<ViewerState>((set, get) => {
     },
 
     cycleColorMode: () => {
-      const order: ColorMode[] = ["original", "invert", "smart", "grayscale", "eye"];
+      const order: ColorMode[] = ["original", "invert", "smart", "grayscale", "eye", "system"];
       const index = order.indexOf(get().colorMode);
       get().setColorMode(order[(index + 1) % order.length]);
     },

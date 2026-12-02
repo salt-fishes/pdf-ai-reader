@@ -17,7 +17,7 @@ import {
   type PageLink,
 } from "../../lib/pdf/pdf";
 import { PDF_TO_CSS_UNITS } from "../../lib/pdf/units";
-import { getColorMode } from "../../lib/reading/color";
+import { getColorMode, resolveColorMode } from "../../lib/reading/color";
 import { useOcr } from "../ocr/useOcrStore";
 import { OcrTextLayer } from "./OcrTextLayer";
 import { locateQuote } from "./locateQuote";
@@ -32,6 +32,7 @@ type Props = {
   zoom: number;
   visible: boolean;
   sizeHint: { width: number; height: number };
+  systemDark: boolean;
 };
 
 const FALLBACK = { width: 612, height: 792 };
@@ -176,7 +177,7 @@ function smartMask(base: HTMLCanvasElement): HTMLCanvasElement {
   return mask;
 }
 
-function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
+function PageViewBase({ pageNumber, zoom, visible, sizeHint, systemDark }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement | null>(null);
@@ -399,7 +400,8 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
     // a half-painted base when zoom, DPR or color mode changes mid-render.
     if (committedGenerationRef.current !== generation) return;
 
-    const { colorMode: mode, colorIntensity: intensity } = useViewer.getState();
+    const { colorMode: rawMode, colorIntensity: intensity } = useViewer.getState();
+    const mode = resolveColorMode(rawMode, systemDark);
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) return;
 
@@ -496,7 +498,7 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
       context.fillRect(0, 0, canvas.width, canvas.height);
     }
     context.restore();
-  }, []);
+  }, [systemDark]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(paint);
@@ -556,7 +558,8 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
 
           // Color modes keep the pristine page in an offscreen canvas so the
           // intensity slider can repaint without re-rendering the PDF.
-          const paintIntoBase = useViewer.getState().colorMode !== "original";
+          const paintIntoBase =
+            resolveColorMode(useViewer.getState().colorMode, systemDark) !== "original";
           let target: HTMLCanvasElement = canvas;
           if (paintIntoBase) {
             let base = baseRef.current;
@@ -603,7 +606,8 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
             // The visible canvas was painted without a color mode; drop any
             // stale base, then recolor it if the mode changed mid-render.
             baseRef.current = null;
-            if (useViewer.getState().colorMode !== "original") paint();
+            if (resolveColorMode(useViewer.getState().colorMode, systemDark) !== "original")
+              paint();
           }
           setDimmed(true);
 
@@ -639,7 +643,7 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint }: Props) {
         // already finished
       }
     };
-  }, [pageNumber, zoom, visible, paint, pixelRatio]);
+  }, [pageNumber, zoom, visible, paint, pixelRatio, systemDark]);
 
   const rects = highlights;
   const showOcrLayer =

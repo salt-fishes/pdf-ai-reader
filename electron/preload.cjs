@@ -23,4 +23,5 @@ contextBridge.exposeInMainWorld("paperReader", {
   },
   rendererReady: () => ipcRenderer.send("app:renderer-ready"),
   openDataFolder: () => ipcRenderer.invoke("app:open-data-folder"),
+  openCompareWindow: (request) => ipcRenderer.invoke("app:open-compare-window", request),
 });

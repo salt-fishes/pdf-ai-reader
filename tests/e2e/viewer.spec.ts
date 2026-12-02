@@ -94,6 +94,68 @@ test("PDF tabs keep independent reading state and release inactive pages", async
   );
 });
 
+test("tab close buttons work and every open tab stays reachable", async ({ page }) => {
+  await openSample(page, "sample-small.pdf");
+  for (const file of [
+    "sample-cn.pdf",
+    "sample-mixed.pdf",
+    "sample-links.pdf",
+    "sample-cn.pdf",
+    "sample-small.pdf",
+    "sample-cn.pdf",
+    "sample-mixed.pdf",
+    "sample-links.pdf",
+    "sample-small.pdf",
+  ]) {
+    await dropFixture(page, file);
+  }
+  await expect(page.getByRole("tab")).toHaveCount(10);
+  await page.setViewportSize({ width: 1024, height: 800 });
+
+  const pager = page.locator('header [class*="pager"]');
+  const pagerBox = await pager.boundingBox();
+  const pageInputBox = await page.locator('header input[class*="pageInput"]').boundingBox();
+  expect(pagerBox?.width ?? 0).toBeGreaterThan(50);
+  expect(pageInputBox?.width ?? 0).toBeGreaterThanOrEqual(34);
+
+  const list = page.locator('header [role="tablist"]');
+  const overflow = await list.evaluate((element) => element.scrollWidth > element.clientWidth + 1);
+  expect(overflow).toBe(true);
+
+  const close = page.locator('header [class*="tabClose"]').nth(1);
+  await close.hover();
+  await close.click();
+  await expect(page.getByRole("tab")).toHaveCount(9);
+
+  await page.getByRole("tab").first().focus();
+  await page.keyboard.press("End");
+  const last = page.getByRole("tab").last();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect
+    .poll(() =>
+      last.evaluate((element) => {
+        const listRect = element.closest('[role="tablist"]')?.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        return Boolean(
+          listRect && rect.left >= listRect.left - 1 && rect.right <= listRect.right + 1,
+        );
+      }),
+    )
+    .toBe(true);
+});
+
+test("PDF tabs can be reordered by dragging", async ({ page }) => {
+  await openSample(page, "sample-long.pdf");
+  await dropFixture(page, "sample-small.pdf");
+  await dropFixture(page, "sample-cn.pdf");
+  await expect(page.getByRole("tab")).toHaveCount(3);
+
+  await page.getByRole("tab").nth(2).dragTo(page.getByRole("tab").nth(0));
+  await expect(page.getByRole("tab").nth(0)).toContainText("sample-cn.pdf");
+  await expect(page.getByRole("tab").nth(1)).toContainText("sample-long.pdf");
+  await expect(page.getByRole("tab").nth(2)).toContainText("sample-small.pdf");
+});
+
 test("PDF tabs and reading state restore after reload", async ({ page }) => {
   await openSample(page, "sample-long.pdf");
   const pageInput = page.locator('header input[class*="pageInput"]');

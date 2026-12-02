@@ -241,6 +241,40 @@ test("color modes recolor pages and persist independently from app theme", async
   );
 });
 
+test("system PDF color follows the OS theme", async ({ page }) => {
+  await openSample(page);
+  const app = page.locator("[data-theme]").first();
+  await page.locator('[aria-label^="色彩模式"]').click();
+  const dialog = page.getByRole("dialog", { name: "色彩模式" });
+  await dialog.getByRole("button", { name: "跟随系统" }).click();
+  await expect(app).toHaveAttribute("data-color-mode", "system");
+
+  const canvas = page.locator('[data-page="1"] canvas');
+  const luminance = () =>
+    canvas.evaluate((element) => {
+      const canvasElement = element as HTMLCanvasElement;
+      const sample = document.createElement("canvas");
+      sample.width = 24;
+      sample.height = 24;
+      const context = sample.getContext("2d");
+      if (!context) return 0;
+      context.drawImage(canvasElement, 0, 0, 24, 24);
+      const data = context.getImageData(0, 0, 24, 24).data;
+      let total = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        total += 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
+      }
+      return total / (data.length / 4);
+    });
+
+  await page.waitForTimeout(250);
+  const light = await luminance();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(300);
+  const dark = await luminance();
+  expect(dark).toBeLessThan(light - 50);
+});
+
 test("full-strength invert keeps raw canvas pixels crisp", async ({ page }) => {
   await openSample(page);
   const sample = () =>
