@@ -17,22 +17,20 @@ export function AssistantFab() {
     <button
       className={styles.fab}
       data-assistant-fab
-      aria-label={`打开文疏 AI 阅读助手${count > 0 ? `，${count} 个新来源` : ""}`}
+      aria-label={`打开文疏 AI 阅读助手${
+        error ? "，上次请求失败" : count > 0 ? `，${count} 个新来源` : ""
+      }`}
       title="文疏 · AI 阅读助手（Ctrl+J）"
       onClick={(event) => openFrom(event.currentTarget)}
     >
       <span
-        className={`${styles.glow} ${streaming ? styles.glowBusy : ""} ${error ? styles.glowError : ""}`}
+        className={`fab-glow ${styles.glow} ${streaming ? "fab-glow-busy" : ""} ${error ? styles.glowError : ""}`}
+        data-fab-glow
         aria-hidden="true"
       />
       <span className={styles.fabIcon}>
         <SparkleIcon size={23} />
       </span>
-      {count > 0 || error ? (
-        <span className={`${styles.badge} ${error ? styles.badgeError : ""}`} aria-hidden="true">
-          {error ? "!" : count > 9 ? "9+" : count}
-        </span>
-      ) : null}
     </button>
   );
 }

@@ -1,8 +1,8 @@
 /* ---------- FAB ---------- */
 .fab {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: 36px;
+  bottom: 36px;
   width: 54px;
   height: 54px;
   border-radius: 50%;
@@ -40,51 +40,54 @@
   pointer-events: none;
   background: radial-gradient(
     circle,
-    rgb(255 138 92 / 58%) 0%,
-    rgb(255 138 92 / 32%) 30%,
-    rgb(255 138 92 / 12%) 52%,
-    rgb(255 138 92 / 4%) 68%,
-    transparent 78%
+    rgb(255 138 92 / 50%) 0%,
+    rgb(255 138 92 / 46%) 14%,
+    rgb(255 138 92 / 38%) 26%,
+    rgb(255 138 92 / 28%) 40%,
+    rgb(255 138 92 / 17%) 54%,
+    rgb(255 138 92 / 9%) 66%,
+    rgb(255 138 92 / 3%) 78%,
+    transparent 86%
   );
-  filter: blur(9px);
-  animation: fab-glow var(--motion-fab) ease-in-out infinite;
+  filter: blur(9px) saturate(1.08);
 }
 
-.glowBusy {
-  animation-name: fab-glow-busy;
-  animation-duration: var(--motion-fab-busy);
+.glow::after {
+  content: "";
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(255 168 118 / 36%) 0%,
+    rgb(255 138 92 / 24%) 46%,
+    rgb(255 138 92 / 8%) 70%,
+    transparent 88%
+  );
+  filter: blur(4px);
 }
 
 .glowError {
   background: radial-gradient(
     circle,
-    rgb(248 113 113 / 58%) 0%,
-    rgb(248 113 113 / 30%) 32%,
-    rgb(248 113 113 / 12%) 54%,
-    transparent 78%
+    rgb(248 113 113 / 46%) 0%,
+    rgb(248 113 113 / 38%) 16%,
+    rgb(248 113 113 / 28%) 32%,
+    rgb(248 113 113 / 18%) 48%,
+    rgb(248 113 113 / 9%) 64%,
+    rgb(248 113 113 / 3%) 78%,
+    transparent 86%
   );
 }
 
-.badge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 9px;
-  background: var(--amber);
-  color: #fff;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-  box-shadow: 0 2px 6px rgb(27 26 34 / 18%);
-  z-index: 2;
-}
-
-.badgeError {
-  background: var(--danger);
+.glowError::after {
+  background: radial-gradient(
+    circle,
+    rgb(254 160 160 / 32%) 0%,
+    rgb(248 113 113 / 20%) 46%,
+    rgb(248 113 113 / 6%) 70%,
+    transparent 88%
+  );
 }
 
 /* ---------- Panel ---------- */
@@ -189,8 +192,8 @@
 
 .ghostFab {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: 36px;
+  bottom: 36px;
   width: 54px;
   height: 54px;
   border-radius: 50%;
@@ -200,7 +203,6 @@
   place-items: center;
   z-index: 47;
   pointer-events: none;
-  filter: drop-shadow(0 6px 14px rgb(255 122 89 / 26%));
 }
 
 .modelButton {
@@ -2734,12 +2736,16 @@
     display: none;
   }
   .fab {
-    right: 16px;
-    bottom: 16px;
+    right: 22px;
+    bottom: 22px;
   }
   .ghostFab {
-    right: 16px;
-    bottom: 16px;
+    right: 22px;
+    bottom: 22px;
+  }
+  .glow {
+    inset: -14px;
+    filter: blur(7px) saturate(1.08);
   }
   .toast {
     left: 16px;

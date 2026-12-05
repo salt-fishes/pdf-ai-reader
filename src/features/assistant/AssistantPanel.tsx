@@ -26,7 +26,7 @@ function isMultimodal(model: string): boolean {
 
 function fabRect(): { x: number; y: number; width: number; height: number } {
   const mobile = window.innerWidth <= 720;
-  const margin = mobile ? 16 : 24;
+  const margin = mobile ? 22 : 36;
   return {
     x: window.innerWidth - margin - FAB_SIZE,
     y: window.innerHeight - margin - FAB_SIZE,
@@ -61,6 +61,7 @@ export function AssistantPanel({ onOpenSettings }: { onOpenSettings: () => void 
   const boostAnswer = useAssistant((state) => state.boostAnswer);
   const boosted = boostContext || boostAnswer;
   const streaming = useAssistant((state) => Boolean(state.streamingId));
+  const error = useAssistant((state) => state.error);
   const thinking = useAssistant((state) => state.thinking);
   const setThinking = useAssistant((state) => state.setThinking);
   const sessions = useAssistant((state) => state.sessions);
@@ -791,20 +792,16 @@ export function AssistantPanel({ onOpenSettings }: { onOpenSettings: () => void 
             ) : null}
           </div>
 
-          {!sidebar ? (
-            <>
-              <span className={styles.headerSep} />
-              <button
-                className={styles.headerButton}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => animateOut("minimize")}
-                aria-label="最小化"
-                title="最小化（Esc）"
-              >
-                <Icon name="minimize" size={16} />
-              </button>
-            </>
-          ) : null}
+          <span className={styles.headerSep} />
+          <button
+            className={styles.headerButton}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => animateOut("minimize")}
+            aria-label="最小化"
+            title="最小化（Esc）"
+          >
+            <Icon name="minimize" size={16} />
+          </button>
           <button
             className={styles.headerButton}
             onPointerDown={(event) => event.stopPropagation()}
@@ -891,7 +888,12 @@ export function AssistantPanel({ onOpenSettings }: { onOpenSettings: () => void 
 
       {ghost ? (
         <div className={styles.ghostFab} aria-hidden="true">
-          <SparkleIcon size={23} />
+          <span
+            className={`fab-glow ${styles.glow} ${streaming ? "fab-glow-busy" : ""} ${error ? styles.glowError : ""}`}
+          />
+          <span className={styles.fabIcon}>
+            <SparkleIcon size={23} />
+          </span>
         </div>
       ) : null}
     </>

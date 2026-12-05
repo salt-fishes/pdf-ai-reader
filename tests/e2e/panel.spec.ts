@@ -36,6 +36,48 @@ test("toggles floating window and sidebar modes", async ({ page }) => {
   expect(back!.width).toBeCloseTo(floatBox.width, 0);
 });
 
+test("sidebar minimize collapses to a clean breathing launcher", async ({ page }) => {
+  await openSample(page);
+  await page.locator("[data-assistant-fab]").click();
+  const panel = page.locator("[data-assistant-panel]");
+  await expect(panel).toBeVisible();
+  if ((await panel.getAttribute("data-assistant-mode")) !== "sidebar") {
+    await panel.getByRole("button", { name: "侧边栏", exact: true }).click();
+  }
+  await expect(panel).toHaveAttribute("data-assistant-mode", "sidebar");
+
+  const minimize = panel.getByRole("button", { name: "最小化", exact: true });
+  await expect(minimize).toBeVisible();
+  await minimize.click();
+  await expect(panel).toBeHidden();
+
+  const fab = page.locator("[data-assistant-fab]");
+  await expect(fab).toBeVisible();
+  // The launcher is intentionally clean: no unread/error corner badge.
+  await expect(fab).toHaveText("");
+
+  const animations = await fab.locator("[data-fab-glow]").evaluate((element) =>
+    element.getAnimations().map((animation) => {
+      const effect = animation.effect as KeyframeEffect | null;
+      return {
+        name: (animation as CSSAnimation).animationName,
+        state: animation.playState,
+        keyframes: effect?.getKeyframes().length ?? 0,
+      };
+    }),
+  );
+  expect(
+    animations.some(
+      (animation) =>
+        animation.name === "fab-glow" && animation.state === "running" && animation.keyframes > 0,
+    ),
+  ).toBe(true);
+
+  await fab.click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-assistant-mode", "sidebar");
+});
+
 test("keyboard flow: open, minimize, close, search", async ({ page }) => {
   await openSample(page);
 

@@ -171,25 +171,35 @@
 @keyframes fab-glow {
   0%,
   100% {
-    opacity: 0.12;
-    transform: scale(0.96);
+    opacity: 0.34;
+    transform: scale(0.9);
   }
   50% {
-    opacity: 0.55;
-    transform: scale(1.06);
+    opacity: 0.88;
+    transform: scale(1.1);
   }
 }
 
 @keyframes fab-glow-busy {
   0%,
   100% {
-    opacity: 0.16;
-    transform: scale(0.97);
+    opacity: 0.44;
+    transform: scale(0.92);
   }
   50% {
-    opacity: 0.62;
-    transform: scale(1.05);
+    opacity: 1;
+    transform: scale(1.14);
   }
+}
+
+.fab-glow {
+  animation: fab-glow var(--motion-fab) cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: opacity, transform;
+}
+
+.fab-glow-busy {
+  animation-name: fab-glow-busy;
+  animation-duration: var(--motion-fab-busy);
 }
 
 @keyframes caret-pulse {
@@ -226,6 +236,12 @@
   scroll-behavior: auto !important;
 }
 
+[data-motion="reduced"] .fab-glow,
+[data-motion="off"] .fab-glow {
+  animation: none !important;
+  opacity: 0.55;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -238,6 +254,6 @@
 
   .fab-glow {
     animation: none !important;
-    opacity: 0.32 !important;
+    opacity: 0.55 !important;
   }
 }
