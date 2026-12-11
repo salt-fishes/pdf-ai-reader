@@ -1,7 +1,7 @@
 {
   "name": "pdf-ai-reader",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.15.0",
   "type": "module",
   "description": "Wenshu, a local-first PDF reader with reading and conversation on one page",
   "main": "electron/main.mjs",
