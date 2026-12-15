@@ -34,6 +34,7 @@ type Input = {
 };
 
 async function localServiceReachable(): Promise<boolean> {
+  if (isDesktop()) return true;
   try {
     const response = await fetch("/api/health", { signal: AbortSignal.timeout(2000) });
     return response.ok;
@@ -203,12 +204,12 @@ export async function collectDiagnostics(input: Input): Promise<DiagnosticsRepor
     });
   }
 
-  const versions = window.paperReader?.versions;
+  const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1];
   const copyText = [
     `文疏 ${input.expectedVersion}`,
     `构建 ${__GIT_SHA__} · ${__BUILD_DATE__}`,
     `平台 ${desktopPlatform() || navigator.platform || "—"}${isDesktop() ? "（桌面版）" : "（浏览器）"}`,
-    versions?.electron ? `Electron ${versions.electron} · Chromium ${versions.chrome ?? "—"}` : "",
+    isDesktop() ? `MyGo · WebView2${chrome ? ` Chromium ${chrome}` : ""}` : "",
     `本地服务 ${serviceUp ? "正常" : "不可用"}`,
     `模型 ${providerHost(input.config)} · ${input.model || "—"}`,
     `OCR 组件 ${runtime ? (runtime.installed ? "已安装" : "未安装") : "未知"}`,

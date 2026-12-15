@@ -1,22 +1,30 @@
-import { parseSse } from "./sse";
+import { Channel } from "mygo-runtime";
+import { Chat, Provider, type ChatEvent } from "../../mygo";
 import type { AiError, ApiMessage, ServerConfig, ThinkingEffort, ToolTrace } from "./types";
 
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : "未知错误";
+}
+
+function errorHint(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "hint" in error) {
+    const hint = (error as { hint?: unknown }).hint;
+    if (typeof hint === "string") return hint;
+  }
+  return undefined;
+}
+
 export async function fetchConfig(): Promise<ServerConfig> {
-  const response = await fetch("/api/config");
-  if (!response.ok) throw new Error(`配置接口返回 ${response.status}`);
-  return (await response.json()) as ServerConfig;
+  return (await Provider.config()) as ServerConfig;
 }
 
 export async function fetchModels(): Promise<string[]> {
-  const response = await fetch("/api/models");
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: { message?: string };
-    } | null;
-    throw new Error(payload?.error?.message ?? `模型列表返回 ${response.status}`);
+  try {
+    return await Provider.models();
+  } catch (error) {
+    throw new Error(errorMessage(error));
   }
-  const payload = (await response.json()) as { models?: string[] };
-  return payload.models ?? [];
 }
 
 export type ProviderInput = {
@@ -30,23 +38,12 @@ export type ProviderInput = {
 };
 
 export async function saveProviderConfig(input: ProviderInput): Promise<ServerConfig> {
-  const response = await fetch("/api/provider", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  const payload = (await response.json().catch(() => null)) as {
-    config?: ServerConfig;
-    error?: { message?: string; hint?: string };
-  } | null;
-  if (!response.ok || !payload?.config) {
-    throw new Error(
-      payload?.error?.hint
-        ? `${payload.error.message ?? "保存失败"}（${payload.error.hint}）`
-        : (payload?.error?.message ?? `保存失败（${response.status}）`),
-    );
+  try {
+    const result = await Provider.save(input);
+    return result.config as ServerConfig;
+  } catch (error) {
+    throw new Error(errorMessage(error));
   }
-  return payload.config;
 }
 
 export type StreamHandlers = {
@@ -61,6 +58,16 @@ export type StreamResult = {
   aborted: boolean;
 };
 
+function isAbort(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  return Boolean(
+    error &&
+    typeof error === "object" &&
+    "name" in error &&
+    (error as { name?: string }).name === "AbortError",
+  );
+}
+
 export async function streamChat(
   messages: ApiMessage[],
   model: string,
@@ -69,69 +76,60 @@ export async function streamChat(
   signal: AbortSignal,
   documentOnly = false,
 ): Promise<StreamResult> {
-  let response: Response;
-  try {
-    response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, model, effort, documentOnly }),
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      return { usage: null, aborted: true };
-    }
-    throw toAiError(error, "代理未启动或网络不可达", "请运行 npm run dev:server，并检查端口 8787");
-  }
-
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: { code?: string; message?: string; hint?: string };
-    } | null;
-    const hints: Record<number, string> = {
-      401: "请到设置 → 模型服务检查 API Key 是否正确",
-      403: "密钥无权访问该模型，检查账号权限",
-      404: "检查模型服务地址与模型名",
-      413: "上下文过大，缩小页码或减少截图",
-      429: "请求过快或额度不足，稍后重试",
-      503: "模型服务尚未配置密钥，请到设置 → 模型服务中填写",
-    };
-    const error: AiError = {
-      code: payload?.error?.code ?? `http_${response.status}`,
-      message: payload?.error?.message ?? `请求失败（${response.status}）`,
-      hint: payload?.error?.hint ?? hints[response.status],
-      status: response.status,
-    };
-    throw error;
-  }
-  if (!response.body) {
-    throw { code: "empty_stream", message: "模型没有返回数据流" } satisfies AiError;
-  }
+  if (signal.aborted) return { usage: null, aborted: true };
 
   let usage: unknown = null;
-  let sawError: AiError | null = null;
+  let streamError: AiError | null = null;
+  const channel = new Channel<ChatEvent>();
+  const done = Chat.stream.with({ signal })(
+    {
+      messages,
+      model,
+      effort,
+      documentOnly,
+    },
+    channel,
+  );
 
   try {
-    for await (const event of parseSse(response.body)) {
-      if (event.type === "delta") handlers.onDelta(event.text);
-      else if (event.type === "reasoning") handlers.onReasoning(event.text);
-      else if (event.type === "usage") {
-        usage = event.usage;
+    for await (const event of channel) {
+      if (event.type === "delta" && event.text) {
+        handlers.onDelta(event.text);
+      } else if (event.type === "reasoning" && event.text) {
+        handlers.onReasoning(event.text);
+      } else if (event.type === "usage") {
+        usage = event.usage ?? null;
         handlers.onUsage(event.usage);
-      } else if (event.type === "tool") {
-        handlers.onTool?.(event.tool);
-      } else if (event.type === "error") {
-        sawError = event.error;
+      } else if (event.type === "tool" && event.tool) {
+        handlers.onTool?.({
+          id: event.tool.id,
+          name: event.tool.name,
+          label: event.tool.label,
+          phase: event.tool.phase as ToolTrace["phase"],
+          args: event.tool.args,
+          summary: event.tool.summary,
+          durationMs: event.tool.durationMs,
+          error: event.tool.error,
+        });
+      } else if (event.type === "error" && event.error) {
+        streamError = {
+          code: event.error.code,
+          message: event.error.message,
+          hint: event.error.hint,
+          status: event.error.status,
+        };
       }
     }
+    await done;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (signal.aborted || isAbort(error)) {
       return { usage, aborted: true };
     }
-    throw toAiError(error, "数据流中断", "检查代理日志或重试");
+    throw toAiError(error, "数据流中断", "检查模型服务配置或重试");
   }
 
-  if (sawError) throw sawError;
+  if (signal.aborted) return { usage, aborted: true };
+  if (streamError) throw streamError;
   return { usage, aborted: false };
 }
 
@@ -141,8 +139,11 @@ function toAiError(error: unknown, message: string, hint: string): AiError {
   }
   return {
     code: "network_error",
-    message,
-    hint,
+    message:
+      typeof error === "object" && error && "message" in error
+        ? String((error as { message?: unknown }).message)
+        : message,
+    hint: errorHint(error) ?? hint,
   };
 }
 

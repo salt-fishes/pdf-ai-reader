@@ -1,80 +1,35 @@
-export type OcrModelId = "v6-tiny" | "v6-small" | "v6-medium";
+import {
+  Ocr,
+  type OcrLine,
+  type OcrLineBox,
+  type OcrModelId,
+  type OcrModelInfo,
+  type OcrPriority,
+  type OcrResult,
+  type OcrRuntimeStatus,
+  type OcrSourceFile,
+  type OcrSourceInfo,
+  type OcrSourceModel,
+  type OcrSourceProbe,
+  type OcrSourceTest,
+  type OcrStatus,
+} from "../../mygo";
 
-export type OcrModelInfo = {
-  id: OcrModelId;
-  label: string;
-  speed: "fast" | "balanced" | "accurate";
-  note: string;
-  approxBytes: number;
-  installed: boolean;
-  downloading: boolean;
-  progress: number;
+export type {
+  OcrLine,
+  OcrLineBox,
+  OcrModelId,
+  OcrModelInfo,
+  OcrPriority,
+  OcrResult,
+  OcrRuntimeStatus,
+  OcrSourceFile,
+  OcrSourceInfo,
+  OcrSourceModel,
+  OcrSourceProbe,
+  OcrSourceTest,
+  OcrStatus,
 };
-
-export type OcrRuntimeStatus = {
-  installed: boolean;
-  downloading: boolean;
-  downloaded: number;
-  total: number;
-  progress: number;
-  approxBytes: number;
-  downloadable: boolean;
-  error: string | null;
-};
-
-export type OcrStatus = {
-  installed: boolean;
-  ready: boolean;
-  downloading: boolean;
-  downloaded: number;
-  total: number;
-  progress: number;
-  model: string;
-  activeModel?: OcrModelId;
-  availableModels?: OcrModelInfo[];
-  installedModels?: OcrModelId[];
-  error: string | null;
-  dir: string;
-  busy?: boolean;
-  queued?: number;
-  /** Absent in older mocks; treat as installed then. */
-  runtime?: OcrRuntimeStatus;
-  phase?: "runtime" | "model" | null;
-};
-
-export type OcrLineBox = { x: number; y: number; width: number; height: number };
-
-export type OcrLine = {
-  text: string;
-  confidence: number;
-  box: OcrLineBox;
-};
-
-export type OcrResult = {
-  text: string;
-  lines: OcrLine[];
-  ms: number;
-};
-
-export type OcrPriority = "high" | "normal" | "low";
-
-export type OcrSourceFile = { name: string; url: string; bytes: number };
-export type OcrSourceModel = { id: OcrModelId; label: string; files: OcrSourceFile[] };
-export type OcrSourceInfo = {
-  customBaseUrl: string | null;
-  defaultBaseUrl: string;
-  officialBaseUrls: Record<"tiny" | "small" | "medium", string>;
-  models: OcrSourceModel[];
-};
-export type OcrSourceProbe = {
-  name: string;
-  url: string;
-  ok: boolean;
-  status: number;
-  bytes: number;
-  error?: string;
-};
-export type OcrSourceTest = { baseUrl: string; files: OcrSourceProbe[]; ok: boolean };
 
 export class OcrClientError extends Error {
   hint?: string;
@@ -88,168 +43,142 @@ export class OcrClientError extends Error {
   }
 }
 
-async function readError(response: Response): Promise<OcrClientError> {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: { code?: string; message?: string; hint?: string };
-  } | null;
-  return new OcrClientError(payload?.error?.message ?? `OCR 请求失败（${response.status}）`, {
-    hint: payload?.error?.hint,
-    code: payload?.error?.code,
-  });
+function toOcrError(error: unknown, fallback = "OCR 请求失败"): OcrClientError {
+  if (error instanceof OcrClientError) return error;
+  const message =
+    error instanceof Error ? error.message : typeof error === "string" && error ? error : fallback;
+  const hint =
+    error &&
+    typeof error === "object" &&
+    "hint" in error &&
+    typeof (error as { hint?: unknown }).hint === "string"
+      ? (error as { hint: string }).hint
+      : undefined;
+  return new OcrClientError(message, { hint });
 }
 
 export async function fetchOcrStatus(): Promise<OcrStatus> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr/status", { signal: AbortSignal.timeout(15_000) });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    return await Ocr.status();
+  } catch (error) {
+    throw toOcrError(error);
   }
-  if (!response.ok) throw await readError(response);
-  return (await response.json()) as OcrStatus;
 }
 
 export async function fetchOcrSource(): Promise<OcrSourceInfo> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr/source", { signal: AbortSignal.timeout(15_000) });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    return await Ocr.source();
+  } catch (error) {
+    throw toOcrError(error);
   }
-  if (!response.ok) throw await readError(response);
-  return (await response.json()) as OcrSourceInfo;
-}
-
-async function sourceRequest(
-  path: string,
-  body?: unknown,
-): Promise<{ source?: OcrSourceInfo } & Partial<OcrSourceTest>> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-      signal: AbortSignal.timeout(45_000),
-    });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
-  }
-  if (!response.ok) throw await readError(response);
-  return (await response.json()) as { source?: OcrSourceInfo } & Partial<OcrSourceTest>;
 }
 
 export async function saveOcrSource(baseUrl: string): Promise<OcrSourceInfo> {
-  const payload = await sourceRequest("/api/ocr/source", { baseUrl });
-  return payload.source ?? fetchOcrSource();
+  try {
+    return await Ocr.saveSource(baseUrl);
+  } catch (error) {
+    throw toOcrError(error);
+  }
 }
 
 export async function resetOcrSource(): Promise<OcrSourceInfo> {
-  const payload = await sourceRequest("/api/ocr/source/reset");
-  return payload.source ?? fetchOcrSource();
+  try {
+    return await Ocr.resetSource();
+  } catch (error) {
+    throw toOcrError(error);
+  }
 }
 
 export async function testOcrSource(baseUrl: string, model?: OcrModelId): Promise<OcrSourceTest> {
-  const payload = await sourceRequest("/api/ocr/source/test", { baseUrl, model });
-  if (!payload.files) throw new OcrClientError("下载源测试没有返回结果");
-  return payload as OcrSourceTest;
+  try {
+    const payload = await Ocr.testSource(baseUrl, model ?? ("v6-tiny" as OcrModelId));
+    if (!payload.files) throw new OcrClientError("下载源测试没有返回结果");
+    return payload;
+  } catch (error) {
+    throw toOcrError(error);
+  }
 }
 
 export async function startOcrInstall(model?: OcrModelId): Promise<void> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr/install", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(model ? { model } : {}),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    await Ocr.install(model ?? ("v6-tiny" as OcrModelId));
+  } catch (error) {
+    throw toOcrError(error);
   }
-  if (!response.ok) throw await readError(response);
 }
 
 /** Explicit repair: stop the worker and re-download the runtime pack. */
 export async function startOcrRepair(): Promise<void> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr/repair", {
-      method: "POST",
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    await Ocr.repair();
+  } catch (error) {
+    throw toOcrError(error);
   }
-  if (!response.ok) throw await readError(response);
 }
 
 export async function setOcrModel(model: OcrModelId): Promise<OcrStatus> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model }),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    return await Ocr.setModel(model);
+  } catch (error) {
+    throw toOcrError(error);
   }
-  if (!response.ok) throw await readError(response);
-  const payload = (await response.json()) as { config?: OcrStatus };
-  if (payload.config) return payload.config;
-  return fetchOcrStatus();
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < buffer.length; i += chunk) {
+    binary += String.fromCharCode(...buffer.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(
+    error &&
+    typeof error === "object" &&
+    "name" in error &&
+    (error as { name?: string }).name === "AbortError",
+  );
 }
 
 /**
- * Send JPEG/PNG bytes instead of a base64 data URL. Saves ~33% upload and one
- * decode on the proxy; the server hands the ArrayBuffer straight to the OCR
- * worker.
+ * Send JPEG/PNG bytes to Go as base64. Cancellation uses the call's AbortSignal
+ * so Go stops waiting on the OCR queue immediately.
  */
 export async function recognizeImageBytes(
   image: Blob,
   options: { priority?: OcrPriority; signal?: AbortSignal } = {},
 ): Promise<OcrResult> {
-  let response: Response;
+  if (options.signal?.aborted) {
+    throw new OcrClientError("识别已取消", { hint: "可以重新识别这一页" });
+  }
+  const timeout = AbortSignal.timeout(120_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
-    const timeout = AbortSignal.timeout(120_000);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-    response = await fetch("/api/ocr", {
-      method: "POST",
-      headers: {
-        "Content-Type": image.type || "image/jpeg",
-        "X-OCR-Priority": options.priority ?? "normal",
-      },
-      body: image,
-      signal,
-    });
+    const base64 = await blobToBase64(image);
+    return await Ocr.recognize.with({ signal })(
+      base64,
+      image.type || "image/jpeg",
+      options.priority ?? "normal",
+    );
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (options.signal?.aborted || isAbortError(error)) {
       throw new OcrClientError("识别已取消", { hint: "可以重新识别这一页" });
     }
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    throw toOcrError(error, "OCR 失败");
   }
-  if (!response.ok) throw await readError(response);
-  return (await response.json()) as OcrResult;
 }
 
 /** Legacy data-URL entry point kept for tests and older integrations. */
 export async function recognizeImage(image: string): Promise<OcrResult> {
-  let response: Response;
   try {
-    response = await fetch("/api/ocr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image }),
-      signal: AbortSignal.timeout(120_000),
-    });
+    return await Ocr.recognizeDataURL.with({ signal: AbortSignal.timeout(120_000) })(image);
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isAbortError(error)) {
       throw new OcrClientError("识别超时", { hint: "可以缩小页面或重试" });
     }
-    throw new OcrClientError("无法连接本地代理", { hint: "请确认 npm start 正在运行" });
+    throw toOcrError(error, "OCR 失败");
   }
-  if (!response.ok) throw await readError(response);
-  return (await response.json()) as OcrResult;
 }

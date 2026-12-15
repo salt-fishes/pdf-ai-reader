@@ -12,6 +12,8 @@ server/data
 
 eslint-report.json
 
+src/mygo.ts
+
 public/pdfjs
 
 release-notes.md

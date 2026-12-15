@@ -368,7 +368,7 @@
   }
 
   .topbar {
-    padding-right: calc(18px + max(0px, 100vw - env(titlebar-area-width, 100vw)));
+    padding-right: calc(18px + var(--mygo-titlebar-inset-right, 0px));
   }
 }
 

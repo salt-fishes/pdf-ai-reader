@@ -45,38 +45,51 @@ describe("PDF association bridge", () => {
   const status = {
     supported: true,
     registered: true,
-    scope: "user",
+    scope: "user" as const,
     stale: false,
     isDefault: false,
     currentDefault: "MSEdgePDF",
     appName: "文疏",
   };
 
+  function stubRuntime(handlers: Record<string, (...args: unknown[]) => unknown>) {
+    const callWith = vi.fn(async (method: string, args: unknown[]) => {
+      const handler = handlers[method];
+      if (!handler) throw new Error(`unexpected method ${method}`);
+      return handler(...args);
+    });
+    vi.stubGlobal("mygo", {
+      platform: "win32",
+      callWith,
+      on: vi.fn(() => () => undefined),
+    });
+    return callWith;
+  }
+
   it("falls back to unsupported outside the desktop shell", async () => {
-    vi.stubGlobal("window", {});
     await expect(pdfAssociationStatus()).resolves.toMatchObject({ supported: false });
     await expect(registerPdfAssociation()).rejects.toThrow("Windows 桌面版");
     await expect(removePdfAssociation()).rejects.toThrow("Windows 桌面版");
     await expect(openPdfDefaultApps()).rejects.toThrow("Windows 桌面版");
   });
 
-  it("delegates register, remove and settings to the bridge", async () => {
-    const pdfAssociation = {
-      status: vi.fn().mockResolvedValue(status),
-      register: vi.fn().mockResolvedValue(status),
-      remove: vi.fn().mockResolvedValue({ ...status, registered: false }),
-      openSettings: vi.fn().mockResolvedValue(status),
-    };
-    vi.stubGlobal("window", { paperReader: { pdfAssociation } });
+  it("delegates register, remove and settings to the MyGo Desktop service", async () => {
+    const callWith = stubRuntime({
+      "Desktop.PdfAssociationStatus": () => status,
+      "Desktop.RegisterPdfAssociation": () => status,
+      "Desktop.RemovePdfAssociation": () => ({ ...status, registered: false }),
+      "Desktop.OpenPdfAssociationSettings": () => status,
+    });
 
     await expect(pdfAssociationStatus()).resolves.toEqual(status);
     await expect(registerPdfAssociation()).resolves.toEqual(status);
     await expect(registerPdfAssociation("machine")).resolves.toEqual(status);
     await expect(removePdfAssociation()).resolves.toMatchObject({ registered: false });
     await expect(openPdfDefaultApps()).resolves.toEqual(status);
-    expect(pdfAssociation.register).toHaveBeenNthCalledWith(1, "user");
-    expect(pdfAssociation.register).toHaveBeenNthCalledWith(2, "machine");
-    expect(pdfAssociation.remove).toHaveBeenCalledOnce();
-    expect(pdfAssociation.openSettings).toHaveBeenCalledOnce();
+
+    expect(callWith).toHaveBeenCalledWith("Desktop.RegisterPdfAssociation", ["user"], undefined);
+    expect(callWith).toHaveBeenCalledWith("Desktop.RegisterPdfAssociation", ["machine"], undefined);
+    expect(callWith).toHaveBeenCalledWith("Desktop.RemovePdfAssociation", [""], undefined);
+    expect(callWith).toHaveBeenCalledWith("Desktop.OpenPdfAssociationSettings", [], undefined);
   });
 });

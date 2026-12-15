@@ -15,11 +15,18 @@ const sample: McpPublicConfig = {
   ],
 };
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
+function stubRuntime(handlers: Record<string, (...args: unknown[]) => unknown>) {
+  const callWith = vi.fn(async (method: string, args: unknown[]) => {
+    const handler = handlers[method];
+    if (!handler) throw new Error(`unexpected method ${method}`);
+    return handler(...args);
   });
+  vi.stubGlobal("mygo", {
+    platform: "win32",
+    callWith,
+    on: vi.fn(() => () => undefined),
+  });
+  return callWith;
 }
 
 afterEach(() => {
@@ -27,48 +34,48 @@ afterEach(() => {
 });
 
 describe("fetchMcpConfig", () => {
-  it("loads the public config", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json(sample));
-    vi.stubGlobal("fetch", fetchMock);
+  it("loads the public config through the MyGo binding", async () => {
+    const callWith = stubRuntime({ "Mcp.Config": () => sample });
 
     await expect(fetchMcpConfig()).resolves.toEqual(sample);
-    expect(fetchMock).toHaveBeenCalledWith("/api/mcp");
+    expect(callWith.mock.calls[0]?.[0]).toBe("Mcp.Config");
   });
 
-  it("includes the server hint in errors", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(json({ error: { message: "连接失败", hint: "检查 token" } }, 502)),
-    );
+  it("surfaces the Go error message", async () => {
+    stubRuntime({
+      "Mcp.Config": () => {
+        throw new Error("连接失败（检查 token）");
+      },
+    });
 
     await expect(fetchMcpConfig()).rejects.toThrow("连接失败（检查 token）");
   });
 
-  it("falls back to the status when the error body is not JSON", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 500 })));
+  it("keeps the fallback message for non-Error failures", async () => {
+    stubRuntime({
+      "Mcp.Config": () => {
+        throw null;
+      },
+    });
 
-    await expect(fetchMcpConfig()).rejects.toThrow("请求失败（500）");
+    await expect(fetchMcpConfig()).rejects.toThrow("请求失败");
   });
 });
 
 describe("saveMcpConfig", () => {
-  it("PUTs the edited config", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json(sample));
-    vi.stubGlobal("fetch", fetchMock);
+  it("passes the edited config to Mcp.Save", async () => {
+    const callWith = stubRuntime({ "Mcp.Save": () => sample });
 
     await expect(saveMcpConfig({ enabled: false })).resolves.toEqual(sample);
-    expect(fetchMock).toHaveBeenCalledWith("/api/mcp", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: false }),
-    });
+    expect(callWith.mock.calls[0]).toEqual(["Mcp.Save", [{ enabled: false }], undefined]);
   });
 
-  it("uses the error message when no hint is present", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(json({ error: { message: "参数不合法" } }, 400)),
-    );
+  it("uses the error message on failure", async () => {
+    stubRuntime({
+      "Mcp.Save": () => {
+        throw new Error("参数不合法");
+      },
+    });
 
     await expect(saveMcpConfig({})).rejects.toThrow("参数不合法");
   });
@@ -76,39 +83,30 @@ describe("saveMcpConfig", () => {
 
 describe("connection tests", () => {
   it("returns the tools reported by an MCP server", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json({ tools: ["search", "read"] }));
-    vi.stubGlobal("fetch", fetchMock);
+    const callWith = stubRuntime({ "Mcp.TestServer": () => ["search", "read"] });
 
     await expect(testMcpServer("demo")).resolves.toEqual(["search", "read"]);
-    expect(fetchMock).toHaveBeenCalledWith("/api/mcp/test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ serverId: "demo" }),
-    });
+    expect(callWith.mock.calls[0]).toEqual(["Mcp.TestServer", ["demo"], undefined]);
   });
 
   it("defaults to an empty tool list", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({})));
+    stubRuntime({ "Mcp.TestServer": () => [] });
     await expect(testMcpServer("demo")).resolves.toEqual([]);
   });
 
   it("tests the built-in Sciverse skill", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json({ tools: ["sciverse_semantic_search"] }));
-    vi.stubGlobal("fetch", fetchMock);
+    const callWith = stubRuntime({ "Mcp.TestSciverse": () => ["sciverse_semantic_search"] });
 
     await expect(testSciverse()).resolves.toEqual(["sciverse_semantic_search"]);
-    expect(fetchMock).toHaveBeenCalledWith("/api/mcp/test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sciverse: true }),
-    });
+    expect(callWith.mock.calls[0]?.[0]).toBe("Mcp.TestSciverse");
   });
 
   it("surfaces test failures", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(json({ error: { message: "无法连接" } }, 502)),
-    );
+    stubRuntime({
+      "Mcp.TestSciverse": () => {
+        throw new Error("无法连接");
+      },
+    });
     await expect(testSciverse()).rejects.toThrow("无法连接");
   });
 });

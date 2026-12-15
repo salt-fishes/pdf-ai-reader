@@ -4,19 +4,19 @@
   align-items: center;
   gap: 10px;
   padding: 0 12px 0 14px;
-  /* Window controls overlay (Electron): keep every control clear of the
-     native caption buttons. In a browser the env() fallback is 100vw. */
-  padding-right: calc(12px + max(0px, 100vw - env(titlebar-area-width, 100vw)));
+  /* MyGo hidden title bar: keep every control clear of the native caption
+     buttons. Outside MyGo (or in a browser) the variable falls back to 0px. */
+  padding-right: calc(12px + var(--mygo-titlebar-inset-right, 0px));
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 40;
   user-select: none;
-  -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 .header :is(button, input, a, [role="menu"], [role="menuitem"]) {
-  -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 
 .brand {
@@ -123,7 +123,7 @@
   color: var(--muted);
   user-select: none;
   scroll-snap-align: start;
-  -webkit-app-region: no-drag;
+  --app-region: no-drag;
   transition:
     color var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard),
@@ -196,7 +196,7 @@
   border-radius: 5px;
   color: var(--faint);
   opacity: 0;
-  -webkit-app-region: no-drag;
+  --app-region: no-drag;
   transition:
     opacity var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard),
@@ -839,7 +839,7 @@
 .search {
   position: fixed;
   top: calc(var(--header-h) + 8px);
-  right: calc(104px + max(0px, 100vw - env(titlebar-area-width, 100vw)));
+  right: calc(104px + var(--mygo-titlebar-inset-right, 0px));
   width: 366px;
   max-width: calc(100vw - 24px);
   border-radius: 12px;
@@ -938,7 +938,7 @@
     max-width: 26vw;
   }
   .search {
-    right: calc(12px + max(0px, 100vw - env(titlebar-area-width, 100vw)));
+    right: calc(12px + var(--mygo-titlebar-inset-right, 0px));
     top: calc(var(--header-h) + 6px);
   }
 }
@@ -951,7 +951,7 @@
   .header {
     gap: 6px;
     padding: 0 8px;
-    padding-right: calc(8px + max(0px, 100vw - env(titlebar-area-width, 100vw)));
+    padding-right: calc(8px + var(--mygo-titlebar-inset-right, 0px));
   }
   .sidebar {
     position: absolute;

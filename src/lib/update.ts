@@ -1,8 +1,13 @@
 import { gt, prerelease, valid } from "semver";
+import { Desktop } from "../mygo";
+import {
+  isDesktop,
+  type PdfAssociationScope,
+  type PdfAssociationStatus,
+  type UpdateInfo,
+} from "./desktop";
 
 export type { PdfAssociationScope, PdfAssociationStatus, UpdateInfo } from "./desktop";
-
-import type { PdfAssociationScope, PdfAssociationStatus, UpdateInfo } from "./desktop";
 
 const REPO = "salt-fishes/pdf-ai-reader";
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
@@ -28,6 +33,7 @@ export function isPrerelease(version: string): boolean {
   return Boolean(parsed && prerelease(parsed));
 }
 
+/** Browser fallback used by unit tests and when opened outside MyGo. */
 async function requestLatest(): Promise<UpdateInfo> {
   const response = await fetch(API_URL, {
     headers: { Accept: "application/vnd.github+json" },
@@ -61,15 +67,12 @@ async function requestLatest(): Promise<UpdateInfo> {
 /** Manual-only update check. Never called during startup. */
 export async function checkForUpdates(force = false): Promise<UpdateInfo> {
   if (cache && !force && Date.now() - cache.at < CACHE_MS) return cache.value;
-  const value = window.paperReader?.checkForUpdates
-    ? await window.paperReader.checkForUpdates()
-    : await requestLatest();
+  const value = isDesktop() ? await Desktop.checkForUpdates() : await requestLatest();
   cache = { at: Date.now(), value };
   return value;
 }
 
-export function desktopVersions(): { electron?: string; chrome?: string } {
-  if (window.paperReader?.versions) return window.paperReader.versions;
+export function desktopVersions(): { mygo?: string; chrome?: string } {
   const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1];
   return { chrome };
 }
@@ -87,34 +90,37 @@ function unsupportedAssociation(): PdfAssociationStatus {
 }
 
 export async function pdfAssociationStatus(): Promise<PdfAssociationStatus> {
-  return window.paperReader?.pdfAssociation
-    ? window.paperReader.pdfAssociation.status()
-    : unsupportedAssociation();
+  if (!isDesktop()) return unsupportedAssociation();
+  try {
+    return await Desktop.pdfAssociationStatus();
+  } catch {
+    return unsupportedAssociation();
+  }
 }
 
 export async function registerPdfAssociation(
   scope: PdfAssociationScope = "user",
 ): Promise<PdfAssociationStatus> {
-  if (!window.paperReader?.pdfAssociation) {
+  if (!isDesktop()) {
     throw new Error("只有 Windows 桌面版支持注册 PDF 打开方式。");
   }
-  return window.paperReader.pdfAssociation.register(scope);
+  return Desktop.registerPdfAssociation(scope);
 }
 
 export async function removePdfAssociation(
   scope?: PdfAssociationScope,
 ): Promise<PdfAssociationStatus> {
-  if (!window.paperReader?.pdfAssociation) {
+  if (!isDesktop()) {
     throw new Error("只有 Windows 桌面版支持移除 PDF 打开方式。");
   }
-  return window.paperReader.pdfAssociation.remove(scope);
+  return Desktop.removePdfAssociation(scope ?? "");
 }
 
 export async function openPdfDefaultApps(): Promise<PdfAssociationStatus> {
-  if (!window.paperReader?.pdfAssociation) {
+  if (!isDesktop()) {
     throw new Error("只有 Windows 桌面版支持打开默认应用设置。");
   }
-  return window.paperReader.pdfAssociation.openSettings();
+  return Desktop.openPdfAssociationSettings();
 }
 
 export const REPOSITORY_URL = `https://github.com/${REPO}`;

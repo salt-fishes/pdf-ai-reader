@@ -39,7 +39,7 @@ export function SystemSection() {
         try {
           const status = await pdfAssociationStatus();
           if (!alive) return;
-          if (status.supported || !window.paperReader?.pdfAssociation) {
+          if (status.supported || !isDesktop()) {
             setAssociation(status);
             return;
           }
