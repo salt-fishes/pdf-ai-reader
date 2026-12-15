@@ -10,15 +10,12 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "release/**",
-      "server/dist/**",
       "node_modules/**",
       "coverage/**",
       "test-results/**",
       "playwright-report/**",
       "public/samples/**",
       "public/pdfjs/**",
-      "server/models/**",
-      "server/data/**",
     ],
   },
   js.configs.recommended,
@@ -62,21 +59,12 @@ export default tseslint.config(
     },
   },
   {
-    files: ["server/**/*.ts", "electron/**/*.mjs", "tests/**/*.ts"],
+    files: ["tests/**/*.ts", "scripts/**/*.mjs", "*.config.{js,mjs,ts}"],
     languageOptions: { globals: globals.node },
-  },
-  {
-    files: ["electron/**/*.cjs"],
-    languageOptions: { globals: globals.node, sourceType: "commonjs" },
-    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
-  },
-  {
-    files: ["**/*.config.{js,mjs,ts}"],
-    languageOptions: { globals: globals.node },
   },
   prettier,
 );

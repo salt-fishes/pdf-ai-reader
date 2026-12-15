@@ -1,96 +1,154 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { execFileSync, execSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 /**
  * Assemble the optional OCR runtime pack.
  *
- * The portable app ships without ONNX Runtime / OpenCV / canvas, so this pack
- * is uploaded next to it and downloaded once from Settings. Keep the contents
- * limited to the Windows x64 CPU runtime: DirectML, foreign platforms and ICU
- * tables only inflate the download.
+ * The Go app implements detection, recognition and decoding itself; the only
+ * native piece still downloaded on demand is the Windows x64 CPU build of
+ * ONNX Runtime (`onnxruntime.dll`). The pack is uploaded next to the app and
+ * verified against SHA256SUMS.txt on install.
  */
 const root = process.cwd();
-const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const version = pkg.version;
+const ONNXRUNTIME_NODE_VERSION = "1.31.1";
+const DLL_RELATIVE = "bin/napi-v6/win32/x64/onnxruntime.dll";
 const release = process.env.PDF_AI_RELEASE_DIR
-  ? join(process.env.PDF_AI_RELEASE_DIR)
+  ? resolve(root, process.env.PDF_AI_RELEASE_DIR)
   : join(root, "release");
 const out = join(release, "ocr-pack");
 
-function psRemove(target) {
-  execFileSync("powershell", [
-    "-NoProfile",
-    "-Command",
-    `if (Test-Path -LiteralPath '${target.replace(/'/g, "''")}') { Remove-Item -LiteralPath '${target.replace(/'/g, "''")}' -Recurse -Force }`,
-  ]);
+function rm(target) {
+  rmSync(target, { recursive: true, force: true });
 }
 
-function psCopy(source, destination) {
-  execFileSync("powershell", [
-    "-NoProfile",
-    "-Command",
-    `Remove-Item -LiteralPath '${destination.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item -LiteralPath '${source.replace(/'/g, "''")}' -Destination '${destination.replace(/'/g, "''")}' -Recurse -Force`,
-  ]);
+function parseTarFile(tar, wantedName) {
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    const rawName = header.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
+    const prefix = header.subarray(345, 500).toString("utf8").replace(/\0.*$/, "");
+    const name = prefix ? `${prefix}/${rawName}` : rawName;
+    const sizeField = header.subarray(124, 136).toString("ascii").replace(/\0.*$/, "").trim();
+    const size = parseInt(sizeField || "0", 8);
+    const type = header[156];
+    const dataStart = offset + 512;
+    if (size > 0 && (type === 0 || type === 48) && name === wantedName) {
+      return tar.subarray(dataStart, dataStart + size);
+    }
+    offset = dataStart + Math.ceil(size / 512) * 512;
+  }
+  return null;
 }
 
-psRemove(out);
+function fetchDllFromNpm(dest) {
+  const temp = mkdtempSync(join(tmpdir(), "wenshu-ort-"));
+  try {
+    const args = [
+      "pack",
+      `onnxruntime-node@${ONNXRUNTIME_NODE_VERSION}`,
+      "--pack-destination",
+      temp,
+      "--silent",
+    ];
+    const options = { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] };
+    let stdout;
+    if (process.env.npm_execpath && existsSync(process.env.npm_execpath)) {
+      // Run npm's JS entry point with the current Node binary; spawning
+      // npm.cmd directly fails on recent Node versions on Windows.
+      stdout = execFileSync(process.execPath, [process.env.npm_execpath, ...args], options);
+    } else if (process.platform === "win32") {
+      stdout = execSync(`npm ${args.map((a) => JSON.stringify(a)).join(" ")}`, options);
+    } else {
+      stdout = execFileSync("npm", args, options);
+    }
+    const file = stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .pop();
+    if (!file) throw new Error("npm pack did not report a tarball name");
+    const tgz = join(temp, file);
+    if (!existsSync(tgz)) throw new Error(`npm pack tarball missing: ${tgz}`);
+    const tar = gunzipSync(readFileSync(tgz));
+    const data = parseTarFile(tar, `package/${DLL_RELATIVE}`);
+    if (!data || data.length < 10_000_000) {
+      throw new Error(`onnxruntime.dll not found in ${file}`);
+    }
+    writeFileSync(dest, data);
+  } finally {
+    rm(temp);
+  }
+}
+
+function locateDll(dest) {
+  const explicit = process.env.OCR_RUNTIME_DLL?.trim();
+  if (explicit) {
+    if (!existsSync(explicit)) throw new Error(`OCR_RUNTIME_DLL does not exist: ${explicit}`);
+    copyFileSync(explicit, dest);
+    return explicit;
+  }
+  const local = join(
+    root,
+    "node_modules",
+    "onnxruntime-node",
+    "bin",
+    "napi-v6",
+    "win32",
+    "x64",
+    "onnxruntime.dll",
+  );
+  if (existsSync(local)) {
+    copyFileSync(local, dest);
+    return local;
+  }
+  console.log(
+    `onnxruntime-node not installed locally; fetching onnxruntime-node@${ONNXRUNTIME_NODE_VERSION} with npm pack...`,
+  );
+  fetchDllFromNpm(dest);
+  return `npm:onnxruntime-node@${ONNXRUNTIME_NODE_VERSION}`;
+}
+
+rm(out);
 mkdirSync(out, { recursive: true });
 
-const modules = [
-  "onnxruntime-node",
-  "onnxruntime-common",
-  "ppu-paddle-ocr",
-  "ppu-ocv",
-  "@napi-rs/canvas",
-  "@napi-rs/canvas-win32-x64-msvc",
-  "@techstark/opencv-js",
-];
-for (const name of modules) {
-  const source = join(root, "node_modules", ...name.split("/"));
-  if (!existsSync(source)) throw new Error(`缺少运行时依赖 ${name}`);
-  const target = join(out, "node_modules", ...name.split("/"));
-  mkdirSync(join(target, ".."), { recursive: true });
-  psCopy(source, target);
-}
+const dll = join(out, "onnxruntime.dll");
+const source = locateDll(dll);
+const head = readFileSync(dll).subarray(0, 2).toString("ascii");
+if (head !== "MZ") throw new Error("onnxruntime.dll is not a PE file");
 
-// Keep only the Windows x64 ONNX Runtime; the package ships all platforms.
-for (const platform of ["darwin", "linux"]) {
-  psRemove(join(out, "node_modules", "onnxruntime-node", "bin", "napi-v6", platform));
-}
-psRemove(join(out, "node_modules", "onnxruntime-node", "bin", "napi-v6", "win32", "arm64"));
+writeFileSync(
+  join(out, "runtime.json"),
+  `${JSON.stringify(
+    {
+      format: 1,
+      packVersion: version,
+      installedAt: new Date().toISOString(),
+      source: "onnxruntime-node@" + ONNXRUNTIME_NODE_VERSION,
+    },
+    null,
+    2,
+  )}\n`,
+  "utf8",
+);
 
-// OCR uses the CPU execution provider; DirectML/dxcompiler add ~35MB.
-for (const file of ["DirectML.dll", "dxcompiler.dll"]) {
-  psRemove(join(out, "node_modules", "onnxruntime-node", "bin", "napi-v6", "win32", "x64", file));
-}
-
-// TypeScript sources and declarations are not loaded at runtime.
-psRemove(join(out, "node_modules", "@techstark", "opencv-js", "src"));
-psRemove(join(out, "node_modules", "@techstark", "opencv-js", "dist", "src"));
-// OCR only rasterises page images; the canvas text/ICU tables are unused.
-psRemove(join(out, "node_modules", "@napi-rs", "canvas-win32-x64-msvc", "icudtl.dat"));
-
-// Importing the entry loads onnxruntime-node, canvas and OpenCV. Doing it from
-// the assembled tree catches a missing module before the release is uploaded.
-const entry = pathToFileURL(join(out, "node_modules", "ppu-paddle-ocr", "index.js")).href;
-const loaded = await import(entry);
-if (typeof loaded.PaddleOcrService !== "function") {
-  throw new Error("OCR 运行时包自检失败：找不到 PaddleOcrService");
-}
-
-function directoryBytes(dir) {
-  return execFileSync("powershell", [
-    "-NoProfile",
-    "-Command",
-    `(Get-ChildItem -LiteralPath '${dir.replace(/'/g, "''")}' -Recurse -File | Measure-Object Length -Sum).Sum`,
-  ])
-    .toString()
-    .trim();
-}
-
+const size = statSync(dll).size;
 console.log(`OCR runtime pack ready: ${out}`);
-console.log(`size: ${(Number(directoryBytes(out)) / 1024 / 1024).toFixed(1)}MB (unpacked)`);
+console.log(`onnxruntime.dll: ${(size / 1024 / 1024).toFixed(1)} MB (from ${source})`);
 console.log(
   `zip it with: Compress-Archive -Path '${join(out, "*")}' -DestinationPath '${join(release, `wenshu-ocr-v${version}-win-x64.zip`)}'`,
 );

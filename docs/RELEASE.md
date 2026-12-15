@@ -2,16 +2,16 @@
 
 ## 版本策略
 
-- 当前目标版本：`0.15.0`；`0.14.0` 已发布。下一版继续处理 `[Unreleased]` 中的产品化项。
+- 当前目标版本：`0.15.0`；下一版继续处理 `[Unreleased]` 中的产品化项。
 - SemVer：`MAJOR.MINOR.PATCH`。0.x 阶段 minor 加功能，patch 修问题。
-- `package.json` 是唯一版本源；用 `npm version X.Y.Z --no-git-tag-version` 同步 lockfile。
+- `package.json` 与 `mygo.config.ts` 的 `version` 必须一致，`package-lock.json` 跟着 `package.json` 更新；`npm run check:version -- X.Y.Z` 会同时校验两处。
 - tag 格式 `vX.Y.Z`，使用 annotated tag；预发布用 `vX.Y.Z-rc.1` 并标记 pre-release。
 - CHANGELOG 采用 Keep a Changelog：`新增 / 变更 / 修复 / 移除 / 安全 / 已知问题`。
 
 ## 发布前检查
 
 ```bash
-git status                     # 干净，main 最新
+git status                     # 干净
 npm ci
 npm run typecheck
 npm run lint
@@ -19,57 +19,55 @@ npm run format:check
 npm run check:docs
 npm run check:motion
 npm test
-npm run test:e2e
-npm run build
-npm run build:server
-npm run package:desktop
+npm run test:go
+go vet . ./internal/ort ./internal/ocr
+npm run build:win
 npm run package:ocr-pack
-npm run build:installers
 ```
 
 手工回归：
 
 - 打开 `sample-cn.pdf`：文字层、搜索、高亮、引用回跳。
 - 密码 PDF、最近文档、混合页面。
-- OCR tiny/small：切换未下载模型先询问；取消后 active model 不变；自定义镜像可测试、保存、恢复默认。
-- 隐私/关于：版本、commit、构建日期来自构建注入；运行状态可重新检测；复制运行信息不含 Key。
+- OCR：首次下载运行时组件（`wenshu-ocr-v<version>-win-x64.zip` + `SHA256SUMS.txt`）、tiny 直接可用、small/medium 切换先询问、取消后 active model 不变、自定义镜像可测试/保存/恢复默认、修复组件后仍可识别。
+- 隐私/关于：版本、commit、构建日期来自构建注入；运行状态可重新检测；“复制运行信息”不含 Key。
 - 检查更新：点一次才发请求；离线/限流有可读错误；不自动下载。
 - 外部工具：Sciverse token 测试、MCP 测试连接、工具卡片状态与失败提示正常；关闭总开关后聊天行为与旧版一致。
-- 外链走系统浏览器；代理只监听 `127.0.0.1`。
-- 基础 zip <160MB，OCR 组件包 <60MB，两者合计 <185MB；NSIS/MSI 各 <160MB。
-- 无 `.env`、`server/models`、`server/data`、`node_modules` 与测试 PDF。
-- 安装包验证：安装到 `%LOCALAPPDATA%\Programs\Wenshu`，开始菜单显示“文疏”；卸载后目录与快捷方式消失；旧 `PaperReader` 安装可覆盖升级；旧 NSIS/MSI 均先卸载再安装新版，不保留重复快捷方式或卸载项。
-- 图标：安装器、卸载器、`Wenshu.exe`、桌面/开始菜单快捷方式、控制面板均显示文疏图标；`pdf-file.ico` 与 exe 同目录，注册 PDF 关联后 `.pdf` 文件显示白底文档图标，缺失时回退到 exe 图标。
+- 外链走系统浏览器。
+- 体积预算：便携 zip <160MB，OCR 组件 zip <60MB，两者合计 <185MB，安装器 <160MB（当前本地构建约为 15MB / 11.4MB / 12.6MB）。
+- 仓库不提交 `dist/`、`release/`、`.mygo/`、`node_modules/` 与测试报告。
+- 安装包验证：静默/交互安装到 `%LOCALAPPDATA%\Programs\Wenshu`，开始菜单显示“文疏”，设置 > 应用显示“文疏”；默认注册 `.pdf` 打开方式（`cn.paperreader.app.wenshu.pdf`），不再出现 PDF 关联勾选页；卸载后目录、快捷方式、ProgID 与 OpenWith 项消失；旧 Electron 版 `Wenshu.pdf` / `PaperReader` 残留会被清理且不产生重复快捷方式。
+- 图标：安装器、`Wenshu.exe`、桌面/开始菜单快捷方式与文件属性显示文疏图标；`pdf-file.ico` 与 exe 同目录；设置 → 关于 注册默认 PDF 应用后 `.pdf` 文件显示白底文档图标，缺失时回退到 exe 图标。
 - 标题栏：无第二层系统标题栏；拖动、双击最大化、最小化/最大化/关闭按钮正常；夜间主题按钮颜色正确。
-- 双击 PDF：安装后从“打开方式”选择文疏能直接打开；应用已运行时再次双击会复用窗口并打开新文件。
-- OCR 升级：0.7.x 已安装运行时，覆盖安装 0.8.x/0.9.x 后设置仍显示已就绪，不触发下载；只有点击“修复组件”才重下。
+- 双击 PDF：从“打开方式”选择文疏能直接打开；应用已运行时再次双击会复用窗口并打开文件。
 
 ## 发布
 
 ```bash
-npm version 0.10.1 --no-git-tag-version
-# 更新 CHANGELOG 的 [0.10.1] 段
-npm run check:version -- 0.10.1
-git add -A && git commit -m "release: v0.10.1"
-git tag -a v0.10.1 -m "文疏 v0.10.1"
+npm version 0.15.0 --no-git-tag-version
+# 同步 mygo.config.ts 的 version，并更新 CHANGELOG 的 [0.15.0] 段
+npm run check:version -- 0.15.0
+git add -A && git commit -m "release: v0.15.0"
+git tag -a v0.15.0 -m "文疏 v0.15.0"
 git push origin main --tags
 ```
 
-`release.yml` 会：
+`.github/workflows/release.yml` 会：
 
-1. 校验 tag 与 `package.json` 版本一致。
-2. 跑 typecheck / lint / 单测 / build / build:server。
-3. 打包可移植目录、OCR 组件包，并用 electron-builder 生成 NSIS 与 MSI 包装版。
-4. 生成包含两个 zip、NSIS、MSI 的 `SHA256SUMS.txt` 与 CHANGELOG 对应的 release notes。
-   发布物文件名为 `wenshu-v<version>-win-x64.zip`、`wenshu-ocr-v<version>-win-x64.zip`、
-   `wenshu-v<version>-x64.exe`、`wenshu-v<version>-x64.msi`。
-5. 上传便携 zip、OCR zip、NSIS、MSI、checksum、notes；任一包超出预算直接失败。
+1. 校验 tag 与 `package.json` / `mygo.config.ts` 版本一致。
+2. 跑 typecheck / lint / 前端单测 / Go 测试与 vet。
+3. 安装 MyGo CLI 并运行 `npm run build:win`（`mygo build -platform windows/amd64` + 完整性标签修正），生成 `Wenshu.exe` 与 NSIS 安装器 `wenshu-setup-<version>-amd64.exe`。
+4. 运行 `npm run package:ocr-pack` 生成运行时组件（`onnxruntime.dll` + `runtime.json`），并压缩便携版 `wenshu-<version>-win-x64.zip` 与组件包 `wenshu-ocr-v<version>-win-x64.zip`。
+5. 生成包含便携 zip、OCR zip、安装器的 `SHA256SUMS.txt` 与 CHANGELOG 对应的 release notes。
+6. 上传便携 zip、OCR zip、安装器、checksum 与 notes；任一包超出预算直接失败。
+
+发布物文件名为 `wenshu-setup-<version>-amd64.exe`、`wenshu-<version>-win-x64.zip`、`wenshu-ocr-v<version>-win-x64.zip`、`SHA256SUMS.txt`，不提供 `.msi`。
 
 ## 预发布与干跑
 
 - `workflow_dispatch` 可手动干跑，不创建 release。
 - rc tag 必须标记 pre-release，避免 GitHub 的 `latest` 把 rc 当正式版。
-- 发布后确认 `latest` 指向正式版，Release 页面包含 zip、校验和与已知问题。
+- 发布后确认 `latest` 指向正式版，Release 页面包含 zip、安装器、校验和与已知问题。
 
 ## 回滚与热修
 

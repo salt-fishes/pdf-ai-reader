@@ -3,12 +3,12 @@
 设置 → 扫描件 OCR → 下载源 支持填写一个**镜像根地址**。文疏只使用固定的官方目录结构，
 不允许自定义文件路径，避免目录穿越与不可控下载。
 
-此镜像只覆盖模型文件；OCR 运行时组件（ONNX Runtime/OpenCV/canvas）从本仓库 Release
+此镜像只覆盖模型文件；OCR 运行时组件（仅 Windows x64 的 `onnxruntime.dll`）从本仓库 Release
 下载并校验 SHA-256。离线或内网环境可用 `OCR_PACK_URL` 与 `OCR_PACK_SHA_URL` 指向自建镜像。
 
 ## 目录结构
 
-tiny（文件直接在根目录）：
+tiny（文件直接在根目录；tiny 已内嵌在安装包中，通常无需下载）：
 
 ```text
 <镜像根>/
@@ -62,10 +62,11 @@ npx serve /srv/ppocrv6-mirror -l 8080
 ## 校验规则
 
 - 只接受 `http:` / `https:`，拒绝 `file:`、`data:`、`javascript:` 与带账号密码的 URL。
-- 测试连接对三个文件发 `HEAD`（必要时回退 `Range: bytes=0-0`），最多 3 次重定向。
+- 测试连接对三个文件发 `HEAD`，最多 3 次重定向，单次 10 秒超时。
 - 单文件上限 64MB；返回 `text/html` 视为错误页。
 - 保存前必须测试通过；恢复默认不需要联网。
-- 下载仍会校验文件非空与大小范围；SHA-256 清单校验留作后续增强。
+- 下载校验文件非空（至少 1KB）与大小范围；small / medium 以非空为准，tiny 校验精确大小范围。
+- 运行时组件压缩包校验 `SHA256SUMS.txt` 中的 SHA-256，并检查 zip 路径穿越。
 
 ## 排错
 

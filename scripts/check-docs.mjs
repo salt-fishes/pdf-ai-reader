@@ -14,7 +14,7 @@ const skipDirs = new Set([
   "models",
   "data",
 ]);
-const skipPrefixes = [join("public", "pdfjs") + sep, join("server", "dist") + sep];
+const skipPrefixes = [join("public", "pdfjs") + sep, join("resources", "ocr-models") + sep];
 const external = /^(?:[a-z]+:)?\/\//i;
 
 function walk(dir, out = []) {

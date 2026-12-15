@@ -5,17 +5,17 @@
 ## 开发环境
 
 - Node.js 24+
-- Windows 10/11（当前主要开发和 E2E 环境）
-- 可选：Edge / Chromium、Python 3 + ReportLab（重新生成测试 PDF）
+- Go 1.27.3+
+- Windows 10/11（当前主要开发和桌面运行环境；WebView2 随 Windows 提供）
+- MyGo CLI v1.0.0-beta.12：`go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.12`，并确保 `$(go env GOPATH)/bin` 在 PATH
+- 可选：Python 3 + ReportLab（重新生成测试 PDF）；NSIS（`mygo build` 在 Windows 上找不到时会自动下载）
 
 ```bash
 npm install
-copy server\.env.example server\.env
-# 编辑 server/.env，填入 AI_API_KEY；没有密钥时设置 MOCK_AI=1
-npm run dev:all
+$env:MOCK_AI="1"; npm run dev   # PowerShell；bash/zsh 用 MOCK_AI=1 npm run dev
 ```
 
-打开 <http://127.0.0.1:5173>。
+`npm run dev` 启动 Vite 开发服务器并编译运行 MyGo 开发版。模型服务配置在应用内「设置 → 模型服务」完成；临时演示可用 `MOCK_AI=1`。
 
 ## 常用命令
 
@@ -23,42 +23,48 @@ npm run dev:all
 npm run typecheck     # TypeScript 项目引用检查
 npm run lint          # ESLint（typescript-eslint + react-hooks + jsx-a11y）
 npm run format:check  # Prettier
-npm test              # Vitest 单元测试
-npm run test:e2e      # Playwright（需要 Edge 或 PW_CHANNEL=chromium）
-npm run build         # 前端生产构建
-npm run build:server  # 把本地代理打成 server/dist/index.mjs
-npm run desktop:dev   # 启动 Vite/API + Electron 开发壳
-npm run package:desktop # 可移植桌面目录
+npm test              # Vitest 前端逻辑单元测试
+npm run test:coverage # 覆盖率
+npm run test:go       # Go 服务 / OCR / ORT 测试
+go vet . ./internal/ort ./internal/ocr
+npm run check:docs
+npm run check:motion
+npm run build:web     # 仅构建前端
+npm run build         # mygo build：前端 + Go 二进制 + NSIS 安装器
+npm run build:win     # 指定 windows/amd64 并修正沙箱完整性标签
+npm run package:ocr-pack
 ```
 
 发布流程、tag 与校验和见 [`docs/RELEASE.md`](docs/RELEASE.md)。
 
-E2E 按域拆分在 `tests/e2e/*.spec.ts`（viewer / rendering / assistant / panel / ocr / app），公共注入与 mock 守卫在 `tests/e2e/helpers.ts`。PDF 样本放在 `tests/fixtures/pdf/`，通过 `page.evaluate` + `DataTransfer` 注入，不依赖 `public/` 静态目录。默认 2 个 worker。
-
 ## 代码约定
 
-- 前端是 React 19 + Zustand + Vite；PDF 渲染在 `src/features/viewer`，AI 状态在 `src/features/assistant/useAssistantStore.ts`，本地代理在 `server/src`。
-- 纯逻辑优先放到 `src/lib`，并补单元测试；不要把所有逻辑塞进组件。
+- 桌面壳是 MyGo（Go + WebView2）；Go 服务在根目录的 `*.go` 与 `internal/`，前端是 React 19 + Zustand + Vite，PDF 渲染在 `src/features/viewer`，AI 状态在 `src/features/assistant/useAssistantStore.ts`。
+- 修改 Go 绑定方法与类型后运行 `npm run generate` 更新 `src/mygo.ts`（不要手工改）。
+- 纯逻辑优先放到 `src/lib` 或 `internal/`，并补对应单元测试；不要把所有逻辑塞进组件。
 - 新增用户可见文案用简体中文；代码标识符用英文。
 - 不引入会默认上传整份 PDF 的依赖；任何上下文扩展都必须先经过 store 的显式来源（页码、选区、截图、附件）。
 - 颜色、圆角、动效使用 `src/styles/tokens.css` 与 `motion.css` 中已有的变量。
-- 不要提交 `server/.env`、`server/data/`、`server/models/`、`dist/`、`release/` 或测试报告。
+- 不要提交 `dist/`、`release/`、`.mygo/`、`node_modules/`、`*.tsbuildinfo` 或测试报告。
+- OCR 算法和模型格式参考 `ppu-paddle-ocr`（MIT），保持 `CGO_ENABLED=0`，不要引入 Rust/Zig/native 模块或 Node 运行时。
 
 ## 测试要求
 
-- 修改纯逻辑：补或更新 Vitest。
-- 修改阅读、上下文、设置、桌面相关流程：尽量补 Playwright 用例。
+- 修改纯逻辑：补或更新 Vitest（前端）或 Go 测试（服务/OCR）。
+- 修改阅读、上下文、设置、桌面相关流程：尽量补端到端用例（WebView2 CDP 迁移中）。
 - 提交前至少运行：
 
 ```bash
 npm run typecheck
 npm run lint
 npm run format:check
+npm run check:docs
 npm test
-npm run build
+npm run test:go
+npm run build:web
 ```
 
-如果改了 E2E 相关代码，再运行 `npm run test:e2e`。
+如果改了构建或 OCR，运行 `npm run build:win` 与 `npm run package:ocr-pack`。
 
 ## 提交与 PR
 

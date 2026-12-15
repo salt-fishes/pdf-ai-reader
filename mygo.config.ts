@@ -21,6 +21,7 @@ type MygoConfig = {
   bindings: string;
   out: string;
   icon: string;
+  resourcesExclude: string[];
   fileAssociations: FileAssociation[];
   windows: {
     displayName: string;
@@ -41,6 +42,10 @@ const config: MygoConfig = {
   bindings: "src/mygo.ts",
   out: "release",
   icon: "resources/icon.png",
+  // The tiny OCR model is embedded in the executable with go:embed; keep the
+  // source files in resources for `go build`, but do not copy them next to the
+  // exe or into the installer a second time.
+  resourcesExclude: ["ocr-models"],
   fileAssociations: [
     {
       ext: ["pdf"],

@@ -21,28 +21,26 @@ BrandMark 是文疏的唯一品牌几何：珊瑚书脊 + 米白纸页 + 星芒�
 
 用户可见层统一使用「文疏 / Wenshu」，内部兼容标识不要随手改：
 
-| 标识                     | 当前值                                    | 原因                                                                 |
-| ------------------------ | ----------------------------------------- | -------------------------------------------------------------------- |
-| 可执行文件               | `Wenshu.exe`                              | 安装目录、快捷方式、任务管理器与文件属性都显示新品牌。               |
-| 安装目录                 | `%LOCALAPPDATA%\Programs\Wenshu`          | 由 `win.executableName` 决定。                                       |
-| 安装包 / 便携包 / OCR 包 | `wenshu-v*`、`wenshu-ocr-v*`              | 发布物与 checksum 文件名同步。                                       |
-| PDF ProgID               | `Wenshu.pdf`                              | 资源管理器“打开方式”与 `DefaultIcon` 使用。                          |
-| Capabilities 根          | `Software\Wenshu`                         | 默认应用列表中的应用信息。                                           |
-| `appId`                  | `cn.paperreader.app`                      | Windows 安装身份与覆盖升级；改动会让旧版变成另一个产品。             |
-| npm 包名 / 用户数据目录  | `pdf-ai-reader`                           | `app.getPath("userData")` 依赖它；改动会丢失配置、密钥与 OCR 组件。  |
-| preload 桥 / SSE 事件    | `window.paperReader`、`paper_reader_tool` | 渲染进程与本地代理之间的内部协议，不显示给用户；改名只增加回归风险。 |
-| localStorage 键          | `pdf-ai-reader:*`                         | 保留历史偏好与数据兼容。                                             |
-| GitHub 仓库              | `salt-fishes/pdf-ai-reader`               | 远程仓库地址，重命名仓库后再统一。                                   |
+| 标识                     | 当前值                                                            | 原因                                                   |
+| ------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------ |
+| 可执行文件               | `Wenshu.exe`                                                      | 安装目录、快捷方式、任务管理器与文件属性都显示新品牌。 |
+| 安装目录                 | `%LOCALAPPDATA%\Programs\Wenshu`                                  | 由 `windows.installDirName` 决定。                     |
+| 安装包 / 便携包 / OCR 包 | `wenshu-setup-*`、`wenshu-*`、`wenshu-ocr-v*`                     | 发布物与 checksum 文件名同步。                         |
+| PDF ProgID               | `Wenshu.pdf`（设置页）/ `cn.paperreader.app.wenshu.pdf`（安装器） | 资源管理器“打开方式”与 `DefaultIcon` 使用。            |
+| Capabilities 根          | `Software\Wenshu`                                                 | 默认应用列表中的应用信息。                             |
+| 安装身份                 | `cn.paperreader.app.wenshu`                                       | MyGo 安装器的卸载项与安装标识。                        |
+| 用户数据目录             | `%APPDATA%\Wenshu`（开发 `%APPDATA%\Wenshu Dev`）                 | `WENSHU_DATA_DIR` 可覆盖；旧 Electron 目录不兼容。     |
+| localStorage 键          | `pdf-ai-reader:*`                                                 | 保留历史偏好与数据兼容。                               |
+| GitHub 仓库              | `salt-fishes/pdf-ai-reader`                                       | 远程仓库地址，重命名仓库后再统一。                     |
 
-安装器与 PDF 关联会在注册时清理旧的 `PaperReader.pdf`、`Applications\PaperReader.exe`、`Software\PaperReader`、`RegisteredApplications\PaperReader` 与更早的「纸间」项；旧快捷方式也会删除。
+MyGo 安装器会在安装时清理旧的 Electron 版 `Wenshu.pdf` / `Applications\Wenshu.exe` / `Software\Wenshu` 与 `PaperReader` /「纸间」注册项及旧快捷方式。
 
 ## 桌面使用
 
-- `win.icon`、NSIS 安装器/卸载器、exe 资源、快捷方式都使用 `build/icon.ico`。
-- `build/pdf-file.ico` 通过 `extraFiles` 复制到 exe 同目录；`.pdf` 的 `DefaultIcon` 指向它，文件与应用图标分开。
-- `signExecutable: false` 只跳过签名，electron-builder 仍会用内置 resedit 写入图标与产品名。
-- 窗口图标使用 `public/icon.png`；关于页 Hero 使用 `/icon.png`。
-- 标题栏是应用自绘的 52px 栏，右侧是 Windows 原生窗口按钮；品牌标记 22px，不要在这里放第二套自绘按钮。
+- `resources/icon.png`（1024px，由 `build/icon.svg` 经 `npm run icons` 生成）被 MyGo 用于 exe 资源、NSIS 安装器/卸载器与快捷方式。
+- `resources/windows-amd64/pdf-file.ico` 随应用放在 exe 同目录；`.pdf` 的 `DefaultIcon` 指向它，文件与应用图标分开。
+- 窗口与标题栏由 MyGo 提供：隐藏系统标题栏，保留 52px 自绘栏与右侧 Windows 原生窗口按钮；品牌标记 22px，不要在这里放第二套自绘按钮。
+- 关于页 Hero 使用 `public/icon.png`。
 
 ## 色板
 

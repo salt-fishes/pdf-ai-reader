@@ -66,11 +66,12 @@ export function AboutSection() {
         </summary>
         <div className={styles.thirdParty}>
           <div>
-            运行时：Electron（MIT）、Chromium（BSD）、pdf.js（Apache-2.0）、React（MIT）、KaTeX（MIT）。
+            运行时：MyGo（MIT）、WebView2、Go、pdf.js（Apache-2.0）、React（MIT）、KaTeX（MIT）。
           </div>
           <div>
             图标：Lucide（ISC）、lobe-icons（MIT）；品牌标记为自制。OCR：PP-OCRv6
-            （Apache-2.0）、ppu-paddle-ocr（MIT）、ONNX Runtime（MIT）。
+            （Apache-2.0）、ONNX Runtime（MIT）、purego（Apache-2.0）；算法参考
+            ppu-paddle-ocr（MIT）。
           </div>
           <a
             href={`${REPOSITORY_URL}/blob/main/THIRD_PARTY_NOTICES.md`}

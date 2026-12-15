@@ -9,6 +9,7 @@
 - 0.4：OCR 运行时与模型改为按需下载，基础包不再携带 ONNX Runtime/OpenCV/canvas；组件包 SHA-256 校验与安全软件回退。
 - 0.5：可选注册为 Windows PDF 打开方式；不自动修改默认应用，由系统设置确认。
 - 0.6：NSIS/MSI 安装包；Windows 11 默认应用列表需要系统级注册，设置页增加一次 UAC 的“注册到系统”。
+- 0.15：整体迁移到 MyGo 单二进制（Go + WebView2），移除 Electron/Node 运行时；纯 Go OCR 管线通过 purego 调用 ONNX Runtime；运行包仅含 Windows x64 CPU `onnxruntime.dll`；安装器改为 MyGo NSIS，移除 MSI。
 
 ## 下一步
 

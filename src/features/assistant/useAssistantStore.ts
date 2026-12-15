@@ -614,7 +614,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
         get().refreshEstimate();
       } catch (error) {
         set({
-          configError: error instanceof Error ? error.message : "无法连接本地代理",
+          configError: error instanceof Error ? error.message : "无法读取模型服务配置",
         });
       }
     },
@@ -628,7 +628,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
         return config;
       } catch (error) {
         set({
-          configError: error instanceof Error ? error.message : "无法连接本地代理",
+          configError: error instanceof Error ? error.message : "无法读取模型服务配置",
         });
         return null;
       }

@@ -4,7 +4,6 @@
   "version": "0.15.0",
   "type": "module",
   "description": "Wenshu, a local-first PDF reader with reading and conversation on one page",
-  "main": "electron/main.mjs",
   "license": "MIT",
   "author": "Wenshu contributors",
   "engines": {
@@ -16,35 +15,21 @@
     "ai",
     "reader",
     "local-first",
-    "electron"
+    "mygo"
   ],
   "scripts": {
     "dev": "mygo dev",
     "dev:web": "vite",
     "generate": "mygo generate",
-    "dev:server": "tsx server/src/index.ts",
-    "dev:server:watch": "tsx watch server/src/index.ts",
-    "dev:all": "concurrently -n web,api -c cyan,magenta \"npm:dev:web\" \"npm:dev:server\"",
     "build": "mygo build",
+    "build:win": "mygo build -platform windows/amd64 && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fix-integrity.ps1",
     "build:web": "tsc -b && vite build",
-    "build:server": "esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=server/dist/index.mjs --external:onnxruntime-node --external:ppu-paddle-ocr --banner:js=\"import { createRequire as __bundleRequire } from 'node:module'; const require = __bundleRequire(import.meta.url);\" && esbuild server/src/ocrWorker.ts --bundle --platform=node --format=esm --target=node22 --outfile=server/dist/ocr-worker.mjs --external:onnxruntime-node --external:ppu-paddle-ocr",
-    "desktop:dev": "node electron/dev.mjs",
-    "desktop": "npm run build && npm run build:server && electron .",
-    "build:desktop": "npm run build && npm run build:server && node scripts/build-installers.mjs nsis msiWrapped portable",
-    "build:desktop:dir": "npm run build && npm run build:server && electron-builder --win --x64 --dir --publish never",
-    "build:installers": "npm run build && npm run build:server && node scripts/build-installers.mjs",
-    "package:desktop": "npm run build && npm run build:server && node scripts/package-desktop.mjs",
     "package:ocr-pack": "node scripts/package-ocr-pack.mjs",
     "preview": "vite preview",
-    "start": "node --import tsx server/src/index.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:go": "go test . ./internal/ort ./internal/ocr",
     "test:e2e": "playwright test",
-    "smoke": "node scripts/smoke-real.mjs",
-    "smoke:ui": "node scripts/smoke-real-ui.mjs",
-    "smoke:smart": "node scripts/smoke-real-smart.mjs",
-    "smoke:region": "node scripts/smoke-real-region.mjs",
-    "smoke:vision": "node scripts/smoke-real-vision.mjs",
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,28 +43,18 @@
     "pdf:lite": "python scripts/optimize-heavy-pdf.py"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.8",
     "@lobehub/icons-static-svg": "1.102.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "adm-zip": "0.6.1",
-    "dotenv": "17.2.3",
-    "hono": "4.13.18",
     "idb-keyval": "6.3.0",
     "katex": "0.19.1",
     "lucide": "1.73.0",
     "mygo-runtime": "1.0.0-beta.12",
-    "onnxruntime-node": "^1.31.1",
     "pdfjs-dist": "6.5.438",
-    "ppu-paddle-ocr": "^6.7.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
     "remark-math": "^6.0.0",
-    "tsx": "4.23.15",
-    "undici": "7.30.2",
-    "zod": "^4.6.7",
     "zustand": "5.1.0"
   },
   "devDependencies": {
@@ -92,10 +67,6 @@
     "@types/semver": "^7.8.0",
     "@vitejs/plugin-react": "6.3.0",
     "@vitest/coverage-v8": "^5.1.0",
-    "concurrently": "9.2.1",
-    "electron": "45.4.1",
-    "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-jsx-a11y": "^6.10.2",
@@ -103,72 +74,11 @@
     "globals": "^17.14.0",
     "png-to-ico": "^3.0.2",
     "prettier": "^3.10.1",
-    "rcedit": "^5.0.1",
     "semver": "^7.8.6",
     "sharp": "^0.35.5",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.72.2",
     "vite": "8.3.8",
     "vitest": "5.1.0"
-  },
-  "build": {
-    "appId": "cn.paperreader.app",
-    "productName": "文疏",
-    "artifactName": "wenshu-v${version}-${arch}.${ext}",
-    "asar": false,
-    "electronLanguages": [
-      "zh-CN",
-      "en-US"
-    ],
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**/*",
-      "!dist/samples/**",
-      "server/dist/**/*",
-      "electron/**/*",
-      "package.json",
-      "!node_modules/**"
-    ],
-    "extraFiles": [
-      {
-        "from": "build/pdf-file.ico",
-        "to": "pdf-file.ico"
-      }
-    ],
-    "win": {
-      "target": [
-        "nsis",
-        "msiWrapped",
-        "portable"
-      ],
-      "icon": "build/icon.ico",
-      "executableName": "Wenshu",
-      "signExecutable": false
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "shortcutName": "文疏",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "uninstallDisplayName": "文疏",
-      "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true,
-      "include": "installer.nsh"
-    },
-    "msiWrapped": {
-      "artifactName": "wenshu-v${version}-${arch}.${ext}",
-      "wrappedInstallerArgs": "/S /currentuser",
-      "impersonate": false,
-      "warningsAsErrors": false
-    },
-    "portable": {
-      "artifactName": "wenshu-v${version}-portable.${ext}"
-    }
   }
 }

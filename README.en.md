@@ -1,6 +1,6 @@
 # Wenshu · PDF × AI
 
-Wenshu is a local-first PDF reader that keeps reading and conversation on the same page. The PDF itself stays on your machine; only the pages, text, screenshots and attachments you explicitly select are sent to the model through a local proxy.
+Wenshu is a local-first PDF reader that keeps reading and conversation on the same page. The PDF itself stays on your machine; only the pages, text, screenshots and attachments you explicitly select are sent to the model you configure.
 
 [中文说明](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Privacy](docs/PRIVACY.md) · [Release](docs/RELEASE.md)
 
@@ -8,9 +8,9 @@ Wenshu is a local-first PDF reader that keeps reading and conversation on the sa
 
 ## Why Wenshu
 
-- **The PDF never leaves the browser.** pdf.js parses locally; the model only receives the context you select.
+- **The PDF never leaves the machine.** pdf.js parses locally; the model only receives the context you select.
 - **Citations jump to the line.** Each citation carries a short quote and returns to the exact line with a brief highlight.
-- **Scanned pages work too.** Local OCR builds a line-level text layer for selection, search, highlights and questions.
+- **Scanned pages work too.** A pure-Go OCR pipeline builds a line-level text layer locally for selection, search, highlights and questions.
 - **Long documents stay cheap.** Local BM25 sends only relevant chunks; whole-document summaries run map-reduce.
 
 ## Overview
@@ -39,49 +39,48 @@ Wenshu is a local-first PDF reader that keeps reading and conversation on the sa
 - Icon-first assistant panel: one-row header, 2×2 quick actions, compact source badges, jump-to-latest and follow-current-page.
 - Document-first answer policy with general knowledge and enabled external tools; source icons distinguish `▤` / `✦` / `⚙`, and a document-only switch turns the latter two off.
 - Multiple chat sessions, history window, per-message quote/exclude.
-- Local PP-OCRv6 tiny/small/medium with a line-level text layer; custom mirror root supported.
-- Electron shell, local proxy, manual update check, no telemetry.
-- Branded startup shell appears at ~0.5s; the reader is ready at ~1.4s locally.
+- Local PP-OCRv6 tiny/small/medium OCR with a pure-Go pipeline and ONNX Runtime inference; custom mirror root supported.
+- Single-binary MyGo desktop app (Go + WebView2), no Electron or Node runtime, manual update check, no telemetry.
 
 ## Quick start
 
-Requires Node.js 24+.
+Requires Node.js 24+, Go 1.27.3+, and the MyGo CLI v1.0.0-beta.12:
+
+```bash
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.12
+# make sure $(go env GOPATH)/bin (on Windows usually %USERPROFILE%\go\bin) is in PATH
+```
+
+Development:
 
 ```bash
 npm install
-copy server\.env.example server\.env
-# edit server/.env: AI_API_KEY=sk-...  (or MOCK_AI=1)
-npm run dev:all
+MOCK_AI=1 npm run dev   # PowerShell: $env:MOCK_AI="1"; npm run dev
 ```
 
-Open <http://127.0.0.1:5173>.
+`npm run dev` starts the Vite dev server and builds/runs the MyGo desktop app. Go services in the same process handle model configuration, streaming chat, MCP/Sciverse tools and OCR. Configure Base URL, model and API key in Settings → Model Service, or set `MOCK_AI=1` to stream a local mock answer without calling a real model.
 
-Desktop:
+Build:
 
 ```bash
-npm run desktop:dev
-npm run package:desktop   # portable directory in release/
-npm run build:installers  # NSIS .exe + wrapped MSI in release/
+npm run build              # mygo build: frontend + Wenshu.exe + NSIS installer in release/windows-amd64/
+npm run build:win          # windows/amd64 + integrity-label fix for sandboxed workspaces
+npm run package:ocr-pack   # release/ocr-pack for the OCR runtime component
 ```
 
-Set `MOCK_AI=1` to stream a local mock answer without calling a real model.
-
-Configure Base URL, allowed models, API key and an optional HTTP(S) proxy in Settings → Model Service; leave the proxy blank to use the system default.
+Release artifacts are `wenshu-setup-<version>-amd64.exe`, `wenshu-<version>-win-x64.zip`, `wenshu-ocr-v<version>-win-x64.zip` and `SHA256SUMS.txt`; no MSI is produced. The installer installs per-user in `%LOCALAPPDATA%\Programs\Wenshu` and registers `.pdf` as an opener by default.
 
 ## Privacy
 
 - The main PDF is parsed locally and never uploaded as a file.
 - Only selected page text, selection, screenshots, attachments and questions are sent to the configured provider.
-- Keys live in the local proxy (`server/data/provider.json` or Electron `userData`), not in the frontend bundle.
-- Chats, reading position, highlights, OCR text and recent documents live in local IndexedDB.
+- Keys live in `%APPDATA%\Wenshu\provider.json` (development: `%APPDATA%\Wenshu Dev`; override with `WENSHU_DATA_DIR`), not in the frontend bundle.
+- Chats, reading position, highlights, OCR text and recent documents live in local WebView2 storage.
 - Recent document cache: ≤24MB per file, ≤64MB total, 8 entries.
-- OCR inference runs in a local worker; images are not sent to a cloud OCR service.
-- The desktop app ships without OCR: the runtime pack (~26MB compressed) and models are
-  downloaded only when you enable OCR in Settings. Downloads follow the Windows system proxy
-  and always bypass it for localhost.
+- OCR inference runs locally; page images are never sent to a cloud OCR service.
+- The tiny PP-OCRv6 model is embedded in the executable. The optional ONNX Runtime component (~12 MB compressed, Windows x64 CPU only) is downloaded and verified against `SHA256SUMS.txt` when OCR is first installed; small/medium models are downloaded on demand.
 - Update checks run only when you click the button, and only against GitHub Releases.
-- Settings → About can register Wenshu as a PDF opener. It never changes the default
-  silently; Windows Settings asks you to confirm.
+- Settings → About can register Wenshu as a PDF opener. It never changes the default silently; Windows Settings asks you to confirm.
 
 See [docs/PRIVACY.md](docs/PRIVACY.md) for details.
 
@@ -91,16 +90,15 @@ See [docs/PRIVACY.md](docs/PRIVACY.md) for details.
 npm run typecheck
 npm run lint
 npm run format:check
-npm test              # 81 unit tests
+npm test              # Vitest unit tests
 npm run test:coverage # v8 coverage with src/lib thresholds
-npm run test:e2e      # 41 Playwright tests (PW_CHANNEL=chromium on Linux)
-npm run build
-npm run build:server
+npm run test:go       # Go service, OCR and ONNX Runtime binding tests
+npm run build:web
 ```
 
 ## Docs
 
-[Documentation index](docs/README.md) · [Desktop](docs/DESKTOP.md) · [Brand](docs/BRAND.md) · [Brand system v3](docs/brand/v3/brand-system.png) · [Icon directions](docs/brand/v3/brand-v3.png) · [OCR mirror](docs/OCR-MIRROR.md) · [Roadmap](docs/ROADMAP.md)
+[Documentation index](docs/README.md) · [Desktop (MyGo)](docs/DESKTOP.md) · [Architecture](docs/ARCHITECTURE.md) · [Brand](docs/BRAND.md) · [Brand system v3](docs/brand/v3/brand-system.png) · [Icon directions](docs/brand/v3/brand-v3.png) · [OCR mirror](docs/OCR-MIRROR.md) · [Roadmap](docs/ROADMAP.md)
 
 ## License
 

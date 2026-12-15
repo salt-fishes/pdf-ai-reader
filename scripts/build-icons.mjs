@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import pngToIco from "png-to-ico";
 import sharp from "sharp";
 
@@ -18,6 +18,11 @@ writeFileSync("build/icon.png", png);
 // Vite serves public/ as-is; the About hero and the dev window icon load this.
 writeFileSync("public/icon.png", png);
 
+// MyGo takes a 1024px icon for the executable, installer and shortcuts.
+mkdirSync("resources", { recursive: true });
+const appIcon = await sharp(svg, { density: 384 }).resize(1024, 1024).png().toBuffer();
+writeFileSync("resources/icon.png", appIcon);
+
 const buffers = await Promise.all(
   sizes.map((size) =>
     sharp(size <= 32 ? smallSvg : svg, { density: 384 })
@@ -28,8 +33,8 @@ const buffers = await Promise.all(
 );
 writeFileSync("build/icon.ico", await pngToIco(buffers));
 
-// The preferred app icon for .pdf files in Explorer. The association layer can
-// point DefaultIcon at this file once it is shipped next to the executable.
+// The preferred app icon for .pdf files in Explorer. The association layer
+// points DefaultIcon at pdf-file.ico shipped next to the executable.
 const pdfBuffers = await Promise.all(
   sizes.map((size) =>
     sharp(size <= 24 ? pdfSmallSvg : pdfSvg, { density: 384 })
@@ -38,7 +43,10 @@ const pdfBuffers = await Promise.all(
       .toBuffer(),
   ),
 );
-writeFileSync("build/pdf-file.ico", await pngToIco(pdfBuffers));
+const pdfIco = await pngToIco(pdfBuffers);
+writeFileSync("build/pdf-file.ico", pdfIco);
+mkdirSync("resources/windows-amd64", { recursive: true });
+writeFileSync("resources/windows-amd64/pdf-file.ico", pdfIco);
 writeFileSync(
   "build/pdf-file.png",
   await sharp(pdfSvg, { density: 384 }).resize(512, 512).png().toBuffer(),
@@ -48,5 +56,5 @@ writeFileSync(
 writeFileSync("public/favicon.svg", readFileSync(faviconSource));
 
 console.log(
-  `Icons written: build/icon.png, public/icon.png (${png.length} B), build/icon.ico (${sizes.length} sizes), build/pdf-file.ico (${sizes.length} sizes)`,
+  `Icons written: build/icon.png, public/icon.png (${png.length} B), resources/icon.png (${appIcon.length} B, 1024px), build/icon.ico (${sizes.length} sizes), pdf-file.ico (${sizes.length} sizes)`,
 );
