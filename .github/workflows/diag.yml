@@ -1,0 +1,74 @@
+name: Diag WebView
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: go.sum
+      - name: Install MyGo CLI
+        shell: pwsh
+        run: |
+          go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.12
+          "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: npm ci
+      - run: npm run build:win
+      - name: Inspect WebView2
+        shell: pwsh
+        run: |
+          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Format-List
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Select-Object Name
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application' -ErrorAction SilentlyContinue | Select-Object Name
+          whoami
+          query session 2>&1
+      - name: Launch hidden and inspect
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:TEMP "wvdiag-hidden"
+          New-Item -ItemType Directory -Force "$base\data","$base\profile" | Out-Null
+          $port = 9341
+          $env:WENSHU_DATA_DIR = "$base\data"
+          $env:WENSHU_E2E_HIDDEN = "1"
+          $env:WEBVIEW2_USER_DATA_FOLDER = "$base\profile"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
+          $p = Start-Process -FilePath "release\windows-amd64\Wenshu.exe" -RedirectStandardError "$base\err.txt" -RedirectStandardOutput "$base\out.txt" -PassThru
+          Start-Sleep -Seconds 8
+          Write-Output "exited=$($p.HasExited) exit=$($p.ExitCode)"
+          try { (Invoke-WebRequest "http://127.0.0.1:$port/json" -UseBasicParsing -TimeoutSec 3).Content } catch { Write-Output "curl fail: $($_.Exception.Message)" }
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle | Format-Table
+          Get-Process Wenshu -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding | Format-Table
+          Write-Output "== stdout =="; Get-Content "$base\out.txt" -ErrorAction SilentlyContinue
+          Write-Output "== stderr =="; Get-Content "$base\err.txt" -ErrorAction SilentlyContinue
+          Write-Output "== profile =="; Get-ChildItem "$base\profile" -Force -ErrorAction SilentlyContinue | Select-Object Name
+          Get-Process Wenshu -ErrorAction SilentlyContinue | ForEach-Object { taskkill /PID $_.Id /T /F 2>$null | Out-Null }
+      - name: Launch visible and inspect
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:TEMP "wvdiag-visible"
+          New-Item -ItemType Directory -Force "$base\data","$base\profile" | Out-Null
+          $port = 9342
+          $env:WENSHU_DATA_DIR = "$base\data"
+          $env:WENSHU_E2E_HIDDEN = "0"
+          $env:WEBVIEW2_USER_DATA_FOLDER = "$base\profile"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
+          $p = Start-Process -FilePath "release\windows-amd64\Wenshu.exe" -RedirectStandardError "$base\err.txt" -RedirectStandardOutput "$base\out.txt" -PassThru
+          Start-Sleep -Seconds 8
+          Write-Output "exited=$($p.HasExited) exit=$($p.ExitCode)"
+          try { (Invoke-WebRequest "http://127.0.0.1:$port/json" -UseBasicParsing -TimeoutSec 3).Content } catch { Write-Output "curl fail: $($_.Exception.Message)" }
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle | Format-Table
+          Get-Process Wenshu -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding | Format-Table
+          Write-Output "== stdout =="; Get-Content "$base\out.txt" -ErrorAction SilentlyContinue
+          Write-Output "== stderr =="; Get-Content "$base\err.txt" -ErrorAction SilentlyContinue
+          Write-Output "== profile =="; Get-ChildItem "$base\profile" -Force -ErrorAction SilentlyContinue | Select-Object Name
+          Get-Process Wenshu -ErrorAction SilentlyContinue | ForEach-Object { taskkill /PID $_.Id /T /F 2>$null | Out-Null }
