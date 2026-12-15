@@ -66,7 +66,7 @@ npm run build:web
 
 如果改了构建或 OCR，运行 `npm run build:win` 与 `npm run package:ocr-pack`。
 
-端到端测试串行启动并关闭生产版 `release/windows-amd64/Wenshu.exe`（默认隐藏窗口，`WENSHU_E2E_SHOW_WINDOW=1` 可显示），每次使用独立的 `WENSHU_DATA_DIR` 与 `WEBVIEW2_USER_DATA_FOLDER`，模型、更新检查、MCP 与 OCR 组件下载由本地 mock HTTP 服务承接。运行前需要先构建生产版并准备 OCR 运行时组件（`release/ocr-pack/onnxruntime.dll`），再运行 `npm run test:e2e`；这样会同时验证前端资源、Go 服务与 WebView2 集成，而不是浏览器里的开发服务器。
+端到端测试串行启动并关闭生产版 `release/windows-amd64/Wenshu.exe`（默认隐藏窗口，`WENSHU_E2E_SHOW_WINDOW=1` 可显示），每次使用独立的 `WENSHU_DATA_DIR` 与 `WEBVIEW2_USER_DATA_FOLDER`，模型、更新检查、MCP 与 OCR 组件下载由本地 mock HTTP 服务承接。运行前需要先构建生产版并准备 OCR 运行时组件（`release/ocr-pack/onnxruntime.dll`），再运行 `npm run test:e2e`；这样会同时验证前端资源、Go 服务与 WebView2 集成，而不是浏览器里的开发服务器。E2E 需要交互式 Windows 桌面会话，GitHub 托管的 Windows runner 无法创建 WebView2 控制器（`0x80070005`），请在本地或自托管 Windows runner 上执行。
 
 ## 提交与 PR
 

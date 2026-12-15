@@ -56,7 +56,7 @@ git push origin main --tags
 `.github/workflows/release.yml` 会：
 
 1. 校验 tag 与 `package.json` / `mygo.config.ts` 版本一致。
-2. 跑 typecheck / lint / 前端单测 / Go 测试与 vet，并在构建后用 WebView2 CDP 跑生产版端到端测试。
+2. 跑 typecheck / lint / 前端单测 / Go 测试与 vet。生产版 E2E 需要可用的交互式 Windows 桌面会话（GitHub 托管的 Windows runner 创建 WebView2 控制器会返回 `0x80070005`），因此在本地或自托管 Windows runner 上按上面的“发布前检查”执行，不放进 GitHub 托管工作流。
 3. 安装 MyGo CLI 并运行 `npm run build:win`（`mygo build -platform windows/amd64` + 完整性标签修正），生成 `Wenshu.exe` 与 NSIS 安装器 `wenshu-setup-<version>-amd64.exe`。
 4. 运行 `npm run package:ocr-pack` 生成运行时组件（`onnxruntime.dll` + `runtime.json`），并压缩便携版 `wenshu-<version>-win-x64.zip` 与组件包 `wenshu-ocr-v<version>-win-x64.zip`。
 5. 生成包含便携 zip、OCR zip、安装器的 `SHA256SUMS.txt` 与 CHANGELOG 对应的 release notes。

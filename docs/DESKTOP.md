@@ -125,6 +125,7 @@ npm run test:e2e
 - 可用 `WENSHU_E2E_EXE` 指向其他生产版可执行文件；`WENSHU_E2E_ORT_DLL` 可覆盖运行时 DLL 路径。
 - 测试默认以隐藏窗口启动生产版（`WENSHU_E2E_HIDDEN=1`），WebView2 仍会正常渲染并开放 CDP，因此不会反复弹窗；需要观察界面时用 `WENSHU_E2E_SHOW_WINDOW=1` 运行。
 - 测试会验证内嵌前端（包括 pdf.js worker）、Go 服务、WebView2 渲染与退出清理，运行前应确保没有残留的 `Wenshu.exe` 进程。
+- E2E 需要交互式 Windows 桌面会话：GitHub 托管的 Windows runner 上创建 WebView2 控制器会返回 `HRESULT 0x80070005`，因此这些用例不在 GitHub Actions 中执行；CI 跑前端单测、Go 测试与构建，生产版 E2E 在本地或自托管 Windows runner 上运行。
 
 ## 已知限制
 
