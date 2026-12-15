@@ -2,8 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"regexp"
+	"strings"
 	"sync"
+	"unicode"
+
+	"github.com/egoist/mygo/netproxy"
+
+	"wenshu/internal/ocr"
 )
 
 // OcrModelId selects one of the PP-OCRv6 model triplets.
@@ -153,123 +161,239 @@ type OcrSourceTest struct {
 	OK      bool             `json:"ok"`
 }
 
-// Ocr exposes OCR status and recognition to the page. Phase 1 keeps the
-// interface in place; Phase 2 fills in the pure-Go ONNX Runtime pipeline.
+// Ocr exposes OCR status, model management and recognition to the page.
 type Ocr struct {
 	mu  sync.Mutex
 	dir string
+	mgr *ocr.Manager
 }
 
 func (o *Ocr) setDir(dir string) {
 	o.mu.Lock()
 	o.dir = dir
+	if o.mgr == nil {
+		o.mgr = o.newManagerLocked()
+	}
 	o.mu.Unlock()
 }
 
-func (o *Ocr) modelsDir() string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.dir == "" {
-		return ""
-	}
-	return o.dir + `\ocr-models`
+func (o *Ocr) newManagerLocked() *ocr.Manager {
+	return ocr.NewManager(ocr.Config{
+		DataDir:    o.dir,
+		AppVersion: appVersion,
+		Bundled:    bundledOcrModels(),
+		Transport:  netproxy.Transport(),
+	})
 }
 
-func ocrStubModels() []OcrModelInfo {
-	return []OcrModelInfo{
-		{ID: OcrModelTiny, Label: "PP-OCRv6 tiny", Speed: OcrSpeedFast, Note: "随桌面版分发，速度最快、内存最低，适合日常阅读。", ApproxBytes: 6_270_385},
-		{ID: OcrModelSmall, Label: "PP-OCRv6 small", Speed: OcrSpeedBalanced, Note: "按需下载，精度和速度平衡，适合表格、脚注较多的文档。", ApproxBytes: 12_000_000},
-		{ID: OcrModelMedium, Label: "PP-OCRv6 medium", Speed: OcrSpeedAccurate, Note: "按需下载，精度最高但更慢、更占内存，适合低质量扫描件。", ApproxBytes: 27_000_000},
+func (o *Ocr) manager() *ocr.Manager {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.mgr == nil {
+		o.mgr = o.newManagerLocked()
 	}
+	return o.mgr
+}
+
+func copyStringPtr(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
+}
+
+func mapOcrStatus(s ocr.StatusInfo) OcrStatus {
+	available := make([]OcrModelInfo, 0, len(s.AvailableModels))
+	for _, m := range s.AvailableModels {
+		available = append(available, OcrModelInfo{
+			ID:          OcrModelId(m.ID),
+			Label:       m.Label,
+			Speed:       OcrModelSpeed(m.Speed),
+			Note:        m.Note,
+			ApproxBytes: m.ApproxBytes,
+			Installed:   m.Installed,
+			Downloading: m.Downloading,
+			Progress:    m.Progress,
+		})
+	}
+	installed := make([]OcrModelId, 0, len(s.InstalledModels))
+	for _, id := range s.InstalledModels {
+		installed = append(installed, OcrModelId(id))
+	}
+	var phase *OcrPhase
+	if s.Phase != nil {
+		p := OcrPhase(*s.Phase)
+		phase = &p
+	}
+	return OcrStatus{
+		Installed:       s.Installed,
+		Ready:           s.Ready,
+		Downloading:     s.Downloading,
+		Downloaded:      s.Downloaded,
+		Total:           s.Total,
+		Progress:        s.Progress,
+		Model:           s.Model,
+		ActiveModel:     OcrModelId(s.ActiveModel),
+		AvailableModels: available,
+		InstalledModels: installed,
+		Error:           copyStringPtr(s.Error),
+		Dir:             s.Dir,
+		Busy:            s.Busy,
+		Queued:          s.Queued,
+		Runtime: OcrRuntimeStatus{
+			Installed:    s.Runtime.Installed,
+			Downloading:  s.Runtime.Downloading,
+			Downloaded:   s.Runtime.Downloaded,
+			Total:        s.Runtime.Total,
+			Progress:     s.Runtime.Progress,
+			ApproxBytes:  s.Runtime.ApproxBytes,
+			Downloadable: s.Runtime.Downloadable,
+			Error:        copyStringPtr(s.Runtime.Error),
+		},
+		Phase: phase,
+	}
+}
+
+func mapOcrSource(info ocr.SourceInfo) OcrSourceInfo {
+	models := make([]OcrSourceModel, 0, len(info.Models))
+	for _, m := range info.Models {
+		files := make([]OcrSourceFile, 0, len(m.Files))
+		for _, f := range m.Files {
+			files = append(files, OcrSourceFile{Name: f.Name, URL: f.URL, Bytes: f.Bytes})
+		}
+		models = append(models, OcrSourceModel{ID: OcrModelId(m.ID), Label: m.Label, Files: files})
+	}
+	return OcrSourceInfo{
+		CustomBaseURL:  copyStringPtr(info.CustomBaseURL),
+		DefaultBaseURL: info.DefaultBaseURL,
+		OfficialBaseURLs: OcrOfficialBaseURLs{
+			Tiny:   info.OfficialBaseURLs.Tiny,
+			Small:  info.OfficialBaseURLs.Small,
+			Medium: info.OfficialBaseURLs.Medium,
+		},
+		Models: models,
+	}
+}
+
+func mapOcrSourceTest(test ocr.SourceTest) OcrSourceTest {
+	files := make([]OcrSourceProbe, 0, len(test.Files))
+	for _, f := range test.Files {
+		files = append(files, OcrSourceProbe{
+			Name:   f.Name,
+			URL:    f.URL,
+			OK:     f.OK,
+			Status: f.Status,
+			Bytes:  f.Bytes,
+			Error:  f.Error,
+		})
+	}
+	return OcrSourceTest{BaseURL: test.BaseURL, Files: files, OK: test.OK}
+}
+
+func mapOcrResult(res ocr.Result) OcrResult {
+	lines := make([]OcrLine, 0, len(res.Lines))
+	for _, line := range res.Lines {
+		lines = append(lines, OcrLine{
+			Text:       line.Text,
+			Confidence: line.Confidence,
+			Box: OcrLineBox{
+				X:      line.Box.X,
+				Y:      line.Box.Y,
+				Width:  line.Box.Width,
+				Height: line.Box.Height,
+			},
+		})
+	}
+	return OcrResult{Text: res.Text, Lines: lines, Ms: res.Ms}
 }
 
 // Status returns the current OCR installation state.
 func (o *Ocr) Status() (OcrStatus, error) {
-	return OcrStatus{
-		Installed:       false,
-		Ready:           false,
-		Downloading:     false,
-		Model:           "PP-OCRv6 tiny",
-		ActiveModel:     OcrModelTiny,
-		AvailableModels: ocrStubModels(),
-		InstalledModels: []OcrModelId{},
-		Error:           nil,
-		Dir:             o.modelsDir(),
-		Runtime: OcrRuntimeStatus{
-			Installed:    false,
-			Downloadable: true,
-			ApproxBytes:  31_000_000,
-		},
-	}, nil
+	return mapOcrStatus(o.manager().Status()), nil
 }
-
-const ocrDefaultBase = "https://github.com/GreatV/oar-ocr/releases/download/v0.7.0"
 
 // Source returns the model download source configuration.
 func (o *Ocr) Source() (OcrSourceInfo, error) {
-	return OcrSourceInfo{
-		DefaultBaseURL: ocrDefaultBase,
-		OfficialBaseURLs: OcrOfficialBaseURLs{
-			Tiny:   ocrDefaultBase,
-			Small:  "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main",
-			Medium: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main",
-		},
-		Models: []OcrSourceModel{
-			{ID: OcrModelTiny, Label: "PP-OCRv6 tiny", Files: []OcrSourceFile{
-				{Name: "det.onnx", URL: ocrDefaultBase + "/pp-ocrv6_tiny_det.onnx", Bytes: 1_780_590},
-				{Name: "rec.onnx", URL: ocrDefaultBase + "/pp-ocrv6_tiny_rec.onnx", Bytes: 4_462_639},
-				{Name: "dict.txt", URL: ocrDefaultBase + "/pp-ocrv6_tiny_dict.txt", Bytes: 27_156},
-			}},
-			{ID: OcrModelSmall, Label: "PP-OCRv6 small", Files: []OcrSourceFile{
-				{Name: "det.ort", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/detection/ort/PP-OCRv6_small_det.ort", Bytes: 2_200_000},
-				{Name: "rec.ort", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/recognition/ort/PP-OCRv6_small_rec.ort", Bytes: 9_800_000},
-				{Name: "dict.txt", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/recognition/ppocrv6_dict.txt", Bytes: 30_000},
-			}},
-			{ID: OcrModelMedium, Label: "PP-OCRv6 medium", Files: []OcrSourceFile{
-				{Name: "det.ort", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/detection/ort/PP-OCRv6_medium_det.ort", Bytes: 4_600_000},
-				{Name: "rec.ort", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/recognition/ort/PP-OCRv6_medium_rec.ort", Bytes: 22_000_000},
-				{Name: "dict.txt", URL: "https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/recognition/ppocrv6_dict.txt", Bytes: 30_000},
-			}},
-		},
-	}, nil
+	return mapOcrSource(o.manager().Source()), nil
 }
 
-// SaveSource is completed in Phase 2 together with the download pipeline.
+// SaveSource persists a custom model mirror root.
 func (o *Ocr) SaveSource(baseURL string) (OcrSourceInfo, error) {
-	return OcrSourceInfo{}, errors.New("OCR 组件将在下一阶段接入")
+	info, err := o.manager().SaveSource(baseURL)
+	if err != nil {
+		return OcrSourceInfo{}, err
+	}
+	return mapOcrSource(info), nil
 }
 
 // ResetSource restores the default model download source.
 func (o *Ocr) ResetSource() (OcrSourceInfo, error) {
-	return o.Source()
+	info, err := o.manager().ResetSource()
+	if err != nil {
+		return OcrSourceInfo{}, err
+	}
+	return mapOcrSource(info), nil
 }
 
 // TestSource probes a model download source.
 func (o *Ocr) TestSource(baseURL string, model OcrModelId) (OcrSourceTest, error) {
-	return OcrSourceTest{}, errors.New("OCR 组件将在下一阶段接入")
+	result, err := o.manager().TestSource(baseURL, ocr.ModelID(model))
+	if err != nil {
+		return OcrSourceTest{}, err
+	}
+	return mapOcrSourceTest(result), nil
 }
 
 // Install starts downloading the runtime pack and model.
 func (o *Ocr) Install(model OcrModelId) error {
-	return errors.New("OCR 组件将在下一阶段接入")
+	return o.manager().Install(ocr.ModelID(model))
 }
 
 // Repair re-downloads the OCR runtime pack.
 func (o *Ocr) Repair() error {
-	return errors.New("OCR 组件将在下一阶段接入")
+	return o.manager().Repair()
 }
 
 // SetModel switches the active OCR model.
 func (o *Ocr) SetModel(model OcrModelId) (OcrStatus, error) {
-	return o.Status()
+	status, err := o.manager().SetModel(ocr.ModelID(model))
+	if err != nil {
+		return OcrStatus{}, err
+	}
+	return mapOcrStatus(status), nil
 }
 
 // Recognize runs OCR on raw image bytes.
 func (o *Ocr) Recognize(ctx context.Context, image []byte, mime string, priority OcrPriority) (OcrResult, error) {
-	return OcrResult{}, errors.New("OCR 组件将在下一阶段接入")
+	result, err := o.manager().Recognize(ctx, image, mime, ocr.Priority(priority))
+	if err != nil {
+		return OcrResult{}, err
+	}
+	return mapOcrResult(result), nil
 }
+
+var ocrDataURLRe = regexp.MustCompile(`^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$`)
 
 // RecognizeDataURL runs OCR on a data:image/... URL.
 func (o *Ocr) RecognizeDataURL(ctx context.Context, image string) (OcrResult, error) {
-	return OcrResult{}, errors.New("OCR 组件将在下一阶段接入")
+	match := ocrDataURLRe.FindStringSubmatch(image)
+	if match == nil {
+		return OcrResult{}, errors.New("image 必须是 PNG/JPEG data URL")
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, match[2])
+	data, err := base64.StdEncoding.DecodeString(clean)
+	if err != nil {
+		return OcrResult{}, errors.New("image 必须是 PNG/JPEG data URL")
+	}
+	result, err := o.manager().Recognize(ctx, data, "image/"+match[1], ocr.PriorityNormal)
+	if err != nil {
+		return OcrResult{}, err
+	}
+	return mapOcrResult(result), nil
 }

@@ -362,10 +362,7 @@ export const Desktop = {
   takePendingPdf: bind<[], DesktopPdfPayload | null>("Desktop.TakePendingPdf", () => []),
 } as const;
 
-/**
- * Ocr exposes OCR status and recognition to the page. Phase 1 keeps the
- * interface in place; Phase 2 fills in the pure-Go ONNX Runtime pipeline.
- */
+/** Ocr exposes OCR status, model management and recognition to the page. */
 export const Ocr = {
   /** Install starts downloading the runtime pack and model. */
   install: bind<[OcrModelId], void>("Ocr.Install", (model: OcrModelId) => [model]),
@@ -377,7 +374,7 @@ export const Ocr = {
   repair: bind<[], void>("Ocr.Repair", () => []),
   /** ResetSource restores the default model download source. */
   resetSource: bind<[], OcrSourceInfo>("Ocr.ResetSource", () => []),
-  /** SaveSource is completed in Phase 2 together with the download pipeline. */
+  /** SaveSource persists a custom model mirror root. */
   saveSource: bind<[string], OcrSourceInfo>("Ocr.SaveSource", (baseURL: string) => [baseURL]),
   /** SetModel switches the active OCR model. */
   setModel: bind<[OcrModelId], OcrStatus>("Ocr.SetModel", (model: OcrModelId) => [model]),
