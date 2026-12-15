@@ -67,7 +67,7 @@ npm run package:ocr-pack
 `npm run package:ocr-pack` 生成 `release/ocr-pack/`（`onnxruntime.dll` + `runtime.json`）。优先使用环境变量 `OCR_RUNTIME_DLL`，其次使用本地 `node_modules/onnxruntime-node`；都没有时通过 `npm pack onnxruntime-node@1.31.1` 下载并只提取 `bin/napi-v6/win32/x64/onnxruntime.dll`。在 PowerShell 中打包压缩包：
 
 ```powershell
-Compress-Archive -Path 'release/ocr-pack/*' -DestinationPath 'release/wenshu-ocr-v0.15.0-win-x64.zip'
+Compress-Archive -Path 'release/ocr-pack/*' -DestinationPath 'release/wenshu-ocr-v0.16.0-win-x64.zip'
 ```
 
 发布物（由 `.github/workflows/release.yml` 生成与上传）：

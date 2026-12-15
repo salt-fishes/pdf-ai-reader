@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.16.0] — 2026-12-15
+
+### 新增
+
+- 桌面端迁移到 MyGo（Go + WebView2）单二进制：移除 Electron 与 Node 服务运行时，前端资源内嵌在 `Wenshu.exe`。
+- OCR 管线改为纯 Go 实现：通过 purego 调用 ONNX Runtime C API，tiny 模型内嵌，small/medium 模型与运行时组件按需下载、校验与修复。
+- 新增 WebView2 CDP 生产版端到端测试（65 个用例），默认隐藏窗口运行；模型、更新检查、MCP 与 OCR 下载由本地模拟服务承接。
+
+### 变更
+
+- 安装器改用 MyGo NSIS：默认在当前用户注册 `.pdf` 打开方式（`cn.paperreader.app.wenshu.pdf`），移除 PDF 关联勾选页与 MSI 发布物。
+- 发布物改为 `wenshu-setup-<version>-amd64.exe`、`wenshu-<version>-win-x64.zip`、`wenshu-ocr-v<version>-win-x64.zip` 与 `SHA256SUMS.txt`；OCR 运行时包只包含 `onnxruntime.dll` 与 `runtime.json`。
+- 桌面数据目录为 `%APPDATA%\Wenshu`，不兼容旧 Electron 用户数据；升级安装会清理旧 Electron 卸载项、注册表残留与运行时文件。
+- 模型请求、MCP 请求与 OCR 下载改由 Go HTTP 客户端发出，沿用系统代理设置。
+
+### 修复
+
+- 修复生产版 pdf.js module worker 因 `.mjs` 响应 MIME 为 `text/plain` 无法加载的问题。
+- 修复生产构建丢失无前缀 `backdrop-filter` 导致毛玻璃背景失效的问题。
+- 修复切回文档标签后的滚动恢复窗口覆盖主动跳页的问题。
+
+### 移除
+
+- 移除 Electron 桌面壳、Node/Hono 服务、旧打包脚本与 `.msi` 发布物。
+
 ## [0.15.0] — 2026-12-11
 
 ### 新增

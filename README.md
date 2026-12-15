@@ -129,7 +129,7 @@ npm run package:ocr-pack  # 生成 release/ocr-pack 与 OCR 运行时组件
 不提供 MSI 安装包。便携版和 OCR 组件压缩包由 `release.yml` 生成；组件压缩命令：
 
 ```powershell
-Compress-Archive -Path 'release/ocr-pack/*' -DestinationPath 'release/wenshu-ocr-v0.15.0-win-x64.zip'
+Compress-Archive -Path 'release/ocr-pack/*' -DestinationPath 'release/wenshu-ocr-v0.16.0-win-x64.zip'
 ```
 
 ### 没有 API Key

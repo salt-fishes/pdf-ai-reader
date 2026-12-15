@@ -34,7 +34,7 @@ const config: MygoConfig = {
   name: "Wenshu",
   slug: "wenshu",
   identifier: "cn.paperreader.app.wenshu",
-  version: "0.15.0",
+  version: "0.16.0",
   devUrl: "http://localhost:5173",
   devCommand: "npm run dev:web",
   buildCommand: "npm run build:web",
