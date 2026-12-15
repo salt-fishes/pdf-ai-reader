@@ -9,7 +9,6 @@
   background:
     radial-gradient(120% 90% at 50% -10%, rgb(48 42 56 / 34%), transparent 62%), rgb(16 14 20 / 60%);
   backdrop-filter: blur(24px) saturate(1.08);
-  -webkit-backdrop-filter: blur(24px) saturate(1.08);
   animation: fade-in var(--motion-fast) var(--ease-standard);
 }
 

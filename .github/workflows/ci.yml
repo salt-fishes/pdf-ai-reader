@@ -63,3 +63,4 @@ jobs:
       - run: go vet . ./internal/ort ./internal/ocr
       - run: npm run build:win
       - run: npm run package:ocr-pack
+      - run: npm run test:e2e

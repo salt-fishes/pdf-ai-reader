@@ -1,7 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import AxeBuilder from "@axe-core/playwright";
-import { dropFixture, openSample, registerMockGuard } from "./helpers";
-registerMockGuard();
+import { dropFixture, gotoApp, openSample } from "./helpers";
 test("opens a password-protected PDF without losing the current document", async ({ page }) => {
   await openSample(page);
   await dropFixture(page, "sample-encrypted.pdf", { waitForHeader: false });
@@ -125,32 +124,18 @@ test("settings navigation keeps nine buttons and moves with the keyboard", async
   }
 });
 
-test("update check only runs on demand and reports a newer release", async ({ page }) => {
-  const calls: string[] = [];
-  await page.route(
-    "https://api.github.com/repos/salt-fishes/pdf-ai-reader/releases/latest",
-    (route) => {
-      calls.push(route.request().url());
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          tag_name: "v9.9.9",
-          html_url: "https://example.com/releases/v9.9.9",
-          body: "test release",
-          published_at: "2026-12-01T00:00:00Z",
-        }),
-      });
-    },
-  );
+test("update check only runs on demand and reports a newer release", async ({
+  page,
+  appServer,
+}) => {
   await openSample(page);
   await page.locator('button[aria-label="设置"]').first().click();
   const settings = page.getByRole("dialog", { name: "设置" });
   await settings.getByRole("button", { name: "系统", exact: true }).click();
-  expect(calls).toHaveLength(0);
+  expect(appServer.releaseChecks).toBe(0);
   await settings.getByRole("button", { name: "检查更新" }).click();
   await expect(settings).toContainText("发现新版本 9.9.9");
-  expect(calls).toHaveLength(1);
+  await expect.poll(() => appServer.releaseChecks).toBe(1);
   await expect(settings.getByRole("link", { name: "打开发布页" })).toHaveAttribute(
     "href",
     "https://example.com/releases/v9.9.9",
@@ -176,8 +161,7 @@ test("clearing all local data requires a second confirmation and reloads empty",
 test("axe scan finds no critical or serious issues in empty state and settings", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.waitForSelector("#root > div");
+  await gotoApp(page);
   let result = await new AxeBuilder({ page }).analyze();
   expect(
     result.violations.filter((item) => ["critical", "serious"].includes(item.impact ?? "")),
@@ -193,8 +177,7 @@ test("axe scan finds no critical or serious issues in empty state and settings",
 });
 
 test("axe scan finds no critical or serious issues in the password dialog", async ({ page }) => {
-  await page.goto("/");
-  await page.waitForSelector("#root > div");
+  await gotoApp(page);
   await dropFixture(page, "sample-encrypted.pdf", { waitForHeader: false });
   await page.getByRole("dialog", { name: "输入 PDF 密码" }).waitFor();
   const result = await new AxeBuilder({ page }).analyze();

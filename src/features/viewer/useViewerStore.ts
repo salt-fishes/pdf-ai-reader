@@ -598,7 +598,12 @@ export const useViewer = create<ViewerState>((set, get) => {
         citationFocus: null,
         citationFlash: { page, rects, at: flashAt },
         focusedHighlight: null,
-        ...(y === undefined ? {} : { scrollTarget: { page, y, align: "top" as const, at } }),
+        ...(y === undefined
+          ? {}
+          : {
+              scrollTarget: { page, y, align: "top" as const, at },
+              restoreScrollTop: null,
+            }),
       });
       if (citationFlashTimer) clearTimeout(citationFlashTimer);
       citationFlashTimer = setTimeout(() => {
@@ -610,7 +615,9 @@ export const useViewer = create<ViewerState>((set, get) => {
 
     requestLocation: (target) => {
       const at = ++locationSeq;
-      set({ scrollTarget: { ...target, at } });
+      // An explicit jump supersedes the short restoration window applied when
+      // switching back to a tab, so its ResizeObserver can't pull us away.
+      set({ scrollTarget: { ...target, at }, restoreScrollTop: null });
       if (focusTimer) clearTimeout(focusTimer);
       if (!target.focusId) {
         set({ focusedHighlight: null });

@@ -51,7 +51,7 @@ npm run package:ocr-pack
 ## 测试要求
 
 - 修改纯逻辑：补或更新 Vitest（前端）或 Go 测试（服务/OCR）。
-- 修改阅读、上下文、设置、桌面相关流程：尽量补端到端用例（WebView2 CDP 迁移中）。
+- 修改阅读、上下文、设置、桌面相关流程：尽量补端到端用例（`tests/e2e`，通过 WebView2 CDP 驱动生产版）。
 - 提交前至少运行：
 
 ```bash
@@ -65,6 +65,8 @@ npm run build:web
 ```
 
 如果改了构建或 OCR，运行 `npm run build:win` 与 `npm run package:ocr-pack`。
+
+端到端测试串行启动并关闭生产版 `release/windows-amd64/Wenshu.exe`（默认隐藏窗口，`WENSHU_E2E_SHOW_WINDOW=1` 可显示），每次使用独立的 `WENSHU_DATA_DIR` 与 `WEBVIEW2_USER_DATA_FOLDER`，模型、更新检查、MCP 与 OCR 组件下载由本地 mock HTTP 服务承接。运行前需要先构建生产版并准备 OCR 运行时组件（`release/ocr-pack/onnxruntime.dll`），再运行 `npm run test:e2e`；这样会同时验证前端资源、Go 服务与 WebView2 集成，而不是浏览器里的开发服务器。
 
 ## 提交与 PR
 

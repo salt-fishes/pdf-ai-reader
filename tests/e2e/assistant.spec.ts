@@ -1,39 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
-import { dropFixture, dropSample, openSample, registerMockGuard } from "./helpers";
-registerMockGuard();
+import { expect, test, type E2EServer, type Page } from "./fixtures";
+import { lastUserText, streamChatText } from "./fixtures";
+import { dropFixture, dropSample, openSample } from "./helpers";
 
-async function mockEchoAnswers(page: Page): Promise<void> {
-  await page.route("**/api/chat", async (route) => {
-    const payload = route.request().postDataJSON() as {
-      messages?: Array<{ content?: unknown }>;
-    };
-    const last = payload.messages?.at(-1)?.content;
-    const question =
-      typeof last === "string"
-        ? last
-        : Array.isArray(last)
-          ? last
-              .map((part) =>
-                typeof part === "string"
-                  ? part
-                  : typeof part === "object" && part && "text" in part
-                    ? String(part.text)
-                    : "",
-              )
-              .join(" ")
-          : "问题";
-    const answer = `回答：${question}`;
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: answer } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n"),
-    });
+function mockEchoAnswers(appServer: E2EServer): void {
+  appServer.setChatHandler(async (body, res) => {
+    const question = lastUserText(body).trim() || "问题";
+    await streamChatText(res, `回答：${question}`);
   });
 }
 
@@ -135,7 +107,7 @@ test("reads a Chinese PDF, sends context, cites and jumps", async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
-test("line-level citations jump to the quoted line and flash", async ({ page }) => {
+test("line-level citations jump to the quoted line and flash", async ({ page, appServer }) => {
   await openSample(page);
   const pageInput = page.locator('header input[class*="pageInput"]');
   await pageInput.fill("2");
@@ -151,29 +123,15 @@ test("line-level citations jump to the quoted line and flash", async ({ page }) 
   await pageInput.press("Enter");
   await expect(page.locator('[data-page="1"] .textLayer span').first()).toBeVisible();
 
-  await page.route("**/api/chat", async (route) => {
-    const answer = `这段的重点是 [[p.2|${quote}]]，可以回到原文定位。`;
-    const payload = [
-      `data: ${JSON.stringify({ choices: [{ delta: { content: answer } }] })}`,
-      "",
-      `data: ${JSON.stringify({
-        choices: [],
-        usage: {
-          prompt_tokens: 120,
-          prompt_cache_hit_tokens: 20,
-          prompt_cache_miss_tokens: 100,
-          completion_tokens: 30,
-        },
-      })}`,
-      "",
-      "data: [DONE]",
-      "",
-      "",
-    ].join("\n");
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: payload,
+  const answer = `这段的重点是 [[p.2|${quote}]]，可以回到原文定位。`;
+  appServer.setChatHandler(async (_body, res) => {
+    await streamChatText(res, answer, {
+      usage: {
+        prompt_tokens: 120,
+        prompt_cache_hit_tokens: 20,
+        prompt_cache_miss_tokens: 100,
+        completion_tokens: 30,
+      },
     });
   });
 
@@ -348,24 +306,21 @@ test("page picker offers current, all pages and typed ranges", async ({ page }) 
   await expect(panel).toContainText("第 2–3 页");
 });
 
-test("document summary sends every page and renders LaTeX", async ({ page }) => {
+test("document summary sends every page and renders LaTeX", async ({ page, appServer }) => {
   await openSample(page);
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
   await expect(panel).toBeVisible();
-
-  let requestBody: unknown = null;
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/chat") && request.method() === "POST") {
-      requestBody = request.postDataJSON();
-    }
-  });
 
   await panel.locator('[class*="summarySuggestion"]').click();
   await expect(panel).toContainText("本地 mock 模型", { timeout: 30_000 });
   await expect(panel.locator('button[aria-label="发送"]')).toBeVisible({ timeout: 30_000 });
   await expect(panel).toContainText("1 个来源");
 
+  const requestBody = appServer.chatRequests.find((body) =>
+    JSON.stringify(body).includes("<<<PAGE "),
+  );
+  expect(requestBody).toBeTruthy();
   const json = JSON.stringify(requestBody);
   const pages = [...json.matchAll(/<<<PAGE (\d+)>>>/g)].map((match) => Number(match[1]));
   expect([...new Set(pages)]).toEqual([1, 2, 3, 4, 5, 6]);
@@ -375,13 +330,8 @@ test("document summary sends every page and renders LaTeX", async ({ page }) => 
   expect(await panel.locator(".katex-display").count()).toBeGreaterThanOrEqual(2);
 });
 
-test("long document summary is split into chunks", async ({ page }) => {
-  const requests: Array<Record<string, unknown>> = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/chat") && request.method() === "POST") {
-      requests.push(request.postDataJSON() as Record<string, unknown>);
-    }
-  });
+test("long document summary is split into chunks", async ({ page, appServer }) => {
+  const requests = appServer.chatRequests;
   await openSample(page, "sample-xlong.pdf");
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
@@ -410,7 +360,7 @@ test("long document summary is split into chunks", async ({ page }) => {
   expect(requests.length - before).toBe(1);
 });
 
-test("zoom controls, thinking effort and context budget", async ({ page }) => {
+test("zoom controls, thinking effort and context budget", async ({ page, appServer }) => {
   await openSample(page);
   const zoomLabel = page.locator("header button[aria-label^='缩放 ']");
   const before = Number((await zoomLabel.innerText()).replace("%", ""));
@@ -447,18 +397,15 @@ test("zoom controls, thinking effort and context budget", async ({ page }) => {
   );
   await settings.getByRole("button", { name: "关闭设置" }).click();
 
-  let effort: string | null = null;
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/chat") && request.method() === "POST") {
-      effort = (request.postDataJSON() as { effort?: string }).effort ?? null;
-    }
-  });
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
   await panel.locator("textarea").fill("测试思考强度");
   await panel.locator('button[aria-label="发送"]').click();
   await expect(panel).toContainText("本地 mock 模型", { timeout: 20_000 });
-  expect(effort).toBe("none");
+  const body = appServer.chatRequests.at(-1) as
+    { thinking?: { type?: string }; reasoning_effort?: string } | undefined;
+  expect(body?.thinking?.type).toBe("disabled");
+  expect(body?.reasoning_effort).toBeUndefined();
 });
 
 test("right-click removes a message from context and clear resets", async ({ page }) => {
@@ -482,8 +429,11 @@ test("right-click removes a message from context and clear resets", async ({ pag
   await expect(panel).toContainText("1 个来源");
 });
 
-test("PDF tabs can inherit document chats or keep isolated AI workspaces", async ({ page }) => {
-  await mockEchoAnswers(page);
+test("PDF tabs can inherit document chats or keep isolated AI workspaces", async ({
+  page,
+  appServer,
+}) => {
+  mockEchoAnswers(appServer);
   await openSample(page);
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
@@ -511,19 +461,9 @@ test("PDF tabs can inherit document chats or keep isolated AI workspaces", async
   await expect(panel).not.toContainText("继承会话标记");
 });
 
-test("shared AI citations return to the source PDF tab", async ({ page }) => {
-  await page.route("**/api/chat", async (route) => {
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: "共享回答 [[p.2]]" } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n"),
-    });
+test("shared AI citations return to the source PDF tab", async ({ page, appServer }) => {
+  appServer.setChatHandler(async (_body, res) => {
+    await streamChatText(res, "共享回答 [[p.2]]");
   });
   await openSample(page);
   const pageInput = page.locator('header input[class*="pageInput"]');
@@ -550,24 +490,15 @@ test("shared AI citations return to the source PDF tab", async ({ page }) => {
   await expect(page.locator('[data-page="2"]')).toBeVisible({ timeout: 10_000 });
 });
 
-test("strict shared chats exclude cross-document quotes and history", async ({ page }) => {
+test("strict shared chats exclude cross-document quotes and history", async ({
+  page,
+  appServer,
+}) => {
   const bodies: string[] = [];
-  await page.route("**/api/chat", async (route) => {
-    const payload = route.request().postDataJSON() as { messages?: Array<{ content?: unknown }> };
-    bodies.push(JSON.stringify(payload));
-    const last = payload.messages?.at(-1)?.content;
-    const question = typeof last === "string" ? last : "问题";
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: `回答：${question}` } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n"),
-    });
+  appServer.setChatHandler(async (body, res) => {
+    bodies.push(JSON.stringify(body));
+    const question = lastUserText(body).trim() || "问题";
+    await streamChatText(res, `回答：${question}`);
   });
 
   await openSample(page);
@@ -596,20 +527,10 @@ test("strict shared chats exclude cross-document quotes and history", async ({ p
   expect(bodies[1]).not.toContain("回答：文档A秘密标记");
 });
 
-test("cancelled summaries keep the source PDF when switching tabs", async ({ page }) => {
-  await page.route("**/api/chat", async (route) => {
+test("cancelled summaries keep the source PDF when switching tabs", async ({ page, appServer }) => {
+  appServer.setChatHandler(async (_body, res) => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: "总结回答" } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n"),
-    });
+    await streamChatText(res, "总结回答");
   });
 
   await openSample(page, "sample-long.pdf");
@@ -664,28 +585,11 @@ test("selection toolbar quotes text into the context", async ({ page }) => {
 
 test("document-only mode disables external knowledge and marks general answers", async ({
   page,
+  appServer,
 }) => {
-  let requestBody: Record<string, unknown> | null = null;
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/chat") && request.method() === "POST") {
-      requestBody = request.postDataJSON() as Record<string, unknown>;
-    }
-  });
-  await page.route("**/api/chat", async (route) => {
-    const answer = "这是文档之外的通用知识，不引用页码。";
-    const payload = [
-      `data: ${JSON.stringify({ choices: [{ delta: { content: answer } }] })}`,
-      "",
-      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 80, completion_tokens: 12 } })}`,
-      "",
-      "data: [DONE]",
-      "",
-      "",
-    ].join("\n");
-    await route.fulfill({
-      status: 200,
-      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
-      body: payload,
+  appServer.setChatHandler(async (_body, res) => {
+    await streamChatText(res, "这是文档之外的通用知识，不引用页码。", {
+      usage: { prompt_tokens: 80, completion_tokens: 12 },
     });
   });
 
@@ -707,12 +611,10 @@ test("document-only mode disables external knowledge and marks general answers",
   await expect(panel).toContainText("这是文档之外的通用知识");
   await expect(panel.getByLabel("通用知识，非文档内容")).toBeVisible();
 
-  const body = requestBody as unknown as {
-    documentOnly?: boolean;
-    messages: Array<{ role: string; content: unknown }>;
-  };
-  expect(body.documentOnly).toBe(true);
-  expect(String(body.messages[0].content)).toContain("本次只依据");
+  const body = appServer.chatRequests[0] as
+    { tools?: unknown; messages?: Array<{ role: string; content: unknown }> } | undefined;
+  expect(body?.tools).toBeUndefined();
+  expect(String(body?.messages?.[0]?.content)).toContain("本次只依据");
 });
 
 test("document switch keeps the old answer and does not leak it into the new document", async ({

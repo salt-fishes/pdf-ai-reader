@@ -77,7 +77,7 @@ Compress-Archive -Path 'release/ocr-pack/*' -DestinationPath 'release/wenshu-ocr
 - OCR 运行时组件：`wenshu-ocr-v<version>-win-x64.zip`
 - 校验和：`SHA256SUMS.txt`
 
-不提供 `.msi`。`build/installer.nsh` 只包含 MyGo 安装器钩子：清理旧 Electron 版 `Wenshu.pdf` / `Applications\Wenshu.exe` / `Software\Wenshu` / `RegisteredApplications` 与旧 `PaperReader` /「纸间」的注册项和快捷方式；MyGo 自己负责新 ProgID 的注册与卸载。
+不提供 `.msi`。`build/installer.nsh` 只包含 MyGo 安装器钩子：清理旧 Electron 版 `Wenshu.pdf` / `Applications\Wenshu.exe` / `Software\Wenshu` / `RegisteredApplications` 与旧 `PaperReader` /「纸间」的注册项和快捷方式；升级旧 Electron 安装时还清理其卸载注册项和默认安装目录里的旧运行时文件（`locales/`、`resources/`、旧 `Uninstall Wenshu.exe`、DLL/PAK 等），MyGo 自己负责新 ProgID 的注册与卸载。
 
 ## 数据位置
 
@@ -113,9 +113,22 @@ MyGo 应用名在构建后为 `Wenshu`，开发态为 `Wenshu Dev`，数据目�
 - 不再监听任何本地固定端口；外部链接由 `mygo.Shell.OpenExternal` 打开。
 - 手动检查更新：点击后由 Go 请求 GitHub Releases API（8 秒超时），与 `mygo.App.Version()` 比较，仅给出打开发布页的入口，不后台轮询、不自动下载或安装。
 
+## 测试
+
+```powershell
+npm run build:win
+npm run package:ocr-pack
+npm run test:e2e
+```
+
+- `release/ocr-pack/onnxruntime.dll` 供需要 OCR 运行时的用例以硬链接方式预置；未安装运行时的用例会触发真实下载流程并从本地 mock 服务取组件包。
+- 可用 `WENSHU_E2E_EXE` 指向其他生产版可执行文件；`WENSHU_E2E_ORT_DLL` 可覆盖运行时 DLL 路径。
+- 测试默认以隐藏窗口启动生产版（`WENSHU_E2E_HIDDEN=1`），WebView2 仍会正常渲染并开放 CDP，因此不会反复弹窗；需要观察界面时用 `WENSHU_E2E_SHOW_WINDOW=1` 运行。
+- 测试会验证内嵌前端（包括 pdf.js worker）、Go 服务、WebView2 渲染与退出清理，运行前应确保没有残留的 `Wenshu.exe` 进程。
+
 ## 已知限制
 
 - 未做代码签名，SmartScreen 会提示未知发布者。
 - OCR 运行时组件与 small/medium 模型仍需联网首次下载；模型也可以手动放到 `%APPDATA%\Wenshu\ocr-models`。
 - 安全软件可能拦截未签名进程向用户目录写 DLL；应用会回退到临时目录，若临时目录被清理需要重新下载组件。
-- Playwright 端到端用例正在迁移为 WebView2 CDP 驱动；目前单测与 Go 测试覆盖核心逻辑。
+- 端到端用例（Playwright）不是驱动开发服务器，而是直接启动生产版 `release/windows-amd64/Wenshu.exe`：每次使用临时 `WENSHU_DATA_DIR` 与 `WEBVIEW2_USER_DATA_FOLDER`、空闲调试端口和 `--remote-debugging-port`，再通过 `chromium.connectOverCDP` 连接 WebView2。模型上游、更新检查、MCP、OCR 组件包与 tiny 模型镜像由每个用例的本地 HTTP 服务模拟；单实例锁要求用例串行执行。

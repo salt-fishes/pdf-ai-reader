@@ -101,7 +101,6 @@
   border-radius: var(--radius-panel);
   background: rgb(255 255 255 / 98%);
   backdrop-filter: blur(30px) saturate(1.2);
-  -webkit-backdrop-filter: blur(30px) saturate(1.2);
   border: 1px solid rgb(255 255 255 / 70%);
   box-shadow: var(--shadow-panel);
   overflow: hidden;
@@ -127,7 +126,6 @@
   border-radius: 0;
   background: rgb(251 250 247 / 97%);
   backdrop-filter: blur(24px) saturate(1.15);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: -24px 0 50px -44px rgb(27 26 34 / 45%);
 }
 
@@ -494,13 +492,6 @@
   gap: 12px;
   scrollbar-gutter: stable;
   mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 12px,
-    #000 calc(100% - 2px),
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
     #000 12px,
@@ -2891,7 +2882,6 @@
 .panel.sidebar .panelHeader {
   background: rgb(251 250 247 / 92%);
   backdrop-filter: blur(16px) saturate(1.1);
-  -webkit-backdrop-filter: blur(16px) saturate(1.1);
 }
 
 .modelWrap,
@@ -2997,7 +2987,6 @@
   border-radius: 10px;
   background: var(--glass-strong);
   backdrop-filter: blur(20px) saturate(1.2);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
   box-shadow: var(--shadow-soft);
   animation: pop-in var(--motion-base) var(--ease-out);
 }
@@ -3681,7 +3670,6 @@
 .moreMenu {
   background: #fffdf8;
   backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .messagesEmpty {
@@ -3762,13 +3750,6 @@
 
 .messages {
   mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 12px,
-    #000 calc(100% - 14px),
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
     #000 12px,

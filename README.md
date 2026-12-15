@@ -194,7 +194,15 @@ npm run check:motion
 npm run build:web
 ```
 
-发布前还会运行 `npm run build:win`、`npm run package:ocr-pack`，见 [Release](docs/RELEASE.md)。
+端到端测试直接驱动生产版 `Wenshu.exe`（WebView2 CDP + 本地 mock 上游），先构建安装包与 OCR 运行时组件，再串行运行：
+
+```bash
+npm run build:win
+npm run package:ocr-pack
+npm run test:e2e
+```
+
+发布前同样运行这些命令，见 [Release](docs/RELEASE.md)。
 
 ## 文档
 

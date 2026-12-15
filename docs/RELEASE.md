@@ -23,6 +23,7 @@ npm run test:go
 go vet . ./internal/ort ./internal/ocr
 npm run build:win
 npm run package:ocr-pack
+npm run test:e2e
 ```
 
 手工回归：
@@ -36,7 +37,7 @@ npm run package:ocr-pack
 - 外链走系统浏览器。
 - 体积预算：便携 zip <160MB，OCR 组件 zip <60MB，两者合计 <185MB，安装器 <160MB（当前本地构建约为 15MB / 11.4MB / 12.6MB）。
 - 仓库不提交 `dist/`、`release/`、`.mygo/`、`node_modules/` 与测试报告。
-- 安装包验证：静默/交互安装到 `%LOCALAPPDATA%\Programs\Wenshu`，开始菜单显示“文疏”，设置 > 应用显示“文疏”；默认注册 `.pdf` 打开方式（`cn.paperreader.app.wenshu.pdf`），不再出现 PDF 关联勾选页；卸载后目录、快捷方式、ProgID 与 OpenWith 项消失；旧 Electron 版 `Wenshu.pdf` / `PaperReader` 残留会被清理且不产生重复快捷方式。
+- 安装包验证：静默/交互安装到 `%LOCALAPPDATA%\Programs\Wenshu`，开始菜单显示“文疏”，设置 > 应用显示“文疏”；默认注册 `.pdf` 打开方式（`cn.paperreader.app.wenshu.pdf`），不再出现 PDF 关联勾选页；卸载后目录、快捷方式、ProgID 与 OpenWith 项消失；旧 Electron 版 `Wenshu.pdf` / `PaperReader` 残留会被清理且不产生重复快捷方式；在已有 Electron 0.14.x 安装上升级后，安装目录只保留 MyGo 的 `Wenshu.exe`、`Uninstall.exe`、`icon.png`、`pdf-file.ico` 与 `.mygo-files`，旧 Electron 卸载项和运行时文件不残留，卸载仍保留 `%APPDATA%\Wenshu` 用户数据。
 - 图标：安装器、`Wenshu.exe`、桌面/开始菜单快捷方式与文件属性显示文疏图标；`pdf-file.ico` 与 exe 同目录；设置 → 关于 注册默认 PDF 应用后 `.pdf` 文件显示白底文档图标，缺失时回退到 exe 图标。
 - 标题栏：无第二层系统标题栏；拖动、双击最大化、最小化/最大化/关闭按钮正常；夜间主题按钮颜色正确。
 - 双击 PDF：从“打开方式”选择文疏能直接打开；应用已运行时再次双击会复用窗口并打开文件。
@@ -55,7 +56,7 @@ git push origin main --tags
 `.github/workflows/release.yml` 会：
 
 1. 校验 tag 与 `package.json` / `mygo.config.ts` 版本一致。
-2. 跑 typecheck / lint / 前端单测 / Go 测试与 vet。
+2. 跑 typecheck / lint / 前端单测 / Go 测试与 vet，并在构建后用 WebView2 CDP 跑生产版端到端测试。
 3. 安装 MyGo CLI 并运行 `npm run build:win`（`mygo build -platform windows/amd64` + 完整性标签修正），生成 `Wenshu.exe` 与 NSIS 安装器 `wenshu-setup-<version>-amd64.exe`。
 4. 运行 `npm run package:ocr-pack` 生成运行时组件（`onnxruntime.dll` + `runtime.json`），并压缩便携版 `wenshu-<version>-win-x64.zip` 与组件包 `wenshu-ocr-v<version>-win-x64.zip`。
 5. 生成包含便携 zip、OCR zip、安装器的 `SHA256SUMS.txt` 与 CHANGELOG 对应的 release notes。

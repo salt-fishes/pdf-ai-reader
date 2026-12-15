@@ -42,6 +42,12 @@ type UpdateInfo struct {
 	PublishedAt string `json:"publishedAt,omitempty"`
 }
 
+// hiddenTestWindow lets E2E runs keep the production window off screen: a
+// window created hidden still renders WebView2 content and exposes CDP.
+func hiddenTestWindow() bool {
+	return strings.TrimSpace(os.Getenv("WENSHU_E2E_HIDDEN")) == "1"
+}
+
 // Desktop exposes window and system integration to the page.
 type Desktop struct {
 	mu             sync.Mutex
@@ -62,6 +68,7 @@ func (d *Desktop) createMainWindow() {
 		TitleBarHeight:  titleBarHeightPx,
 		BackgroundColor: paperBackground,
 		AutoHideMenuBar: true,
+		Hidden:          hiddenTestWindow(),
 		StateKey:        "main",
 		URL:             "/",
 	})
@@ -183,6 +190,7 @@ func (d *Desktop) OpenCompareWindow(hash, name string) error {
 		TitleBarHeight:  titleBarHeightPx,
 		BackgroundColor: paperBackground,
 		AutoHideMenuBar: true,
+		Hidden:          hiddenTestWindow(),
 		StateKey:        "compare",
 		URL:             "/?" + query.Encode(),
 	})
@@ -300,11 +308,18 @@ func isNewerRelease(current, latest string) bool {
 	return comparePrerelease(b.prerelease, a.prerelease) > 0
 }
 
+func releasesAPIURL() string {
+	if override := strings.TrimSpace(os.Getenv("WENSHU_RELEASES_API_URL")); override != "" {
+		return override
+	}
+	return releasesAPI
+}
+
 // CheckForUpdates asks GitHub for the latest release and compares versions.
 func (d *Desktop) CheckForUpdates() (UpdateInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesAPI, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesAPIURL(), nil)
 	if err != nil {
 		return UpdateInfo{}, err
 	}

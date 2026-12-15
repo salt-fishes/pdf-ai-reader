@@ -94,6 +94,9 @@ npm test              # Vitest unit tests
 npm run test:coverage # v8 coverage with src/lib thresholds
 npm run test:go       # Go service, OCR and ONNX Runtime binding tests
 npm run build:web
+npm run build:win
+npm run package:ocr-pack
+npm run test:e2e      # drives release/windows-amd64/Wenshu.exe over WebView2 CDP
 ```
 
 ## Docs

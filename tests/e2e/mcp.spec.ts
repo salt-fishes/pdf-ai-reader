@@ -1,7 +1,6 @@
-import { expect, test } from "@playwright/test";
-import { openSample, registerMockGuard } from "./helpers";
-
-registerMockGuard();
+import { expect, test } from "./fixtures";
+import { streamChatText, streamChatToolCall } from "./fixtures";
+import { openSample } from "./helpers";
 
 test("tool settings expose Sciverse and MCP configuration", async ({ page }) => {
   await openSample(page);
@@ -15,36 +14,35 @@ test("tool settings expose Sciverse and MCP configuration", async ({ page }) => 
   await expect(settings.getByText("添加 MCP 服务器", { exact: true })).toBeVisible();
 });
 
-test("renders external tool cards from the chat stream", async ({ page }) => {
-  await page.route("**/api/chat", async (route) => {
-    const body = [
-      `data: ${JSON.stringify({
-        paper_reader_tool: {
-          id: "call_1",
-          name: "sciverse_semantic_search",
-          label: "Sciverse 学术检索",
-          phase: "start",
-          args: { query: "graphene battery" },
-        },
-      })}\n\n`,
-      `data: ${JSON.stringify({
-        paper_reader_tool: {
-          id: "call_1",
-          name: "sciverse_semantic_search",
-          label: "Sciverse 学术检索",
-          phase: "end",
-          summary: "8 条证据",
-          durationMs: 900,
-        },
-      })}\n\n`,
-      `data: ${JSON.stringify({ choices: [{ delta: { content: "检索完成。" } }] })}\n\n`,
-      "data: [DONE]\n\n",
-    ].join("");
-    await route.fulfill({
-      status: 200,
-      contentType: "text/event-stream; charset=utf-8",
-      body,
-    });
+test("renders external tool cards from the chat stream", async ({ page, appServer }) => {
+  const config = (await page.evaluate(
+    (url) =>
+      (
+        window as unknown as {
+          mygo: { call: (method: string, ...args: unknown[]) => Promise<unknown> };
+        }
+      ).mygo.call("Mcp.Save", {
+        enabled: true,
+        servers: [{ name: "E2E 工具", url, enabled: true }],
+      }),
+    `${appServer.url}/mcp`,
+  )) as { servers?: Array<{ id: string }> };
+  const serverId = config.servers?.[0]?.id;
+  expect(serverId).toBeTruthy();
+  const toolName = `mcp_${String(serverId).replace(/[^a-zA-Z0-9]/g, "")}_semantic_search`;
+
+  let round = 0;
+  appServer.setChatHandler(async (_body, res) => {
+    round += 1;
+    if (round === 1) {
+      await streamChatToolCall(res, {
+        id: "call_1",
+        name: toolName,
+        arguments: JSON.stringify({ query: "graphene battery" }),
+      });
+      return;
+    }
+    await streamChatText(res, "检索完成。");
   });
 
   await openSample(page);
@@ -53,8 +51,9 @@ test("renders external tool cards from the chat stream", async ({ page }) => {
   await panel.locator("textarea").fill("查一下石墨烯电池的循环稳定性");
   await panel.locator('button[aria-label="发送"]').click();
 
-  await expect(panel.getByLabel("外部工具调用")).toBeVisible();
+  await expect(panel.getByLabel("外部工具调用")).toBeVisible({ timeout: 20_000 });
   await expect(panel).toContainText("Sciverse 学术检索");
-  await expect(panel).toContainText("8 条证据");
   await expect(panel).toContainText("检索完成。");
+  await expect.poll(() => appServer.mcpCalls.length).toBe(1);
+  expect(appServer.mcpCalls[0]?.name).toBe("semantic_search");
 });

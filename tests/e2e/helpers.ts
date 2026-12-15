@@ -1,24 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect } from "./fixtures";
+import { APP_URL } from "./fixtures";
 
 const FIXTURES = join(fileURLToPath(new URL(".", import.meta.url)), "..", "fixtures", "pdf");
-const API_ORIGIN = `http://127.0.0.1:${process.env.PDF_AI_PROXY_PORT ?? "8787"}`;
 
 function fixtureBase64(name: string): string {
   return readFileSync(join(FIXTURES, name)).toString("base64");
 }
 
-export async function verifyMockProxy(request: APIRequestContext): Promise<void> {
-  const config = (await (await request.get(`${API_ORIGIN}/api/config`)).json()) as {
-    mock?: boolean;
-  };
-  if (!config.mock) {
-    throw new Error(
-      "E2E 只应在 mock 代理上运行：检测到真实模型。请先停止 npm start / npm run dev:all，再运行 npm run test:e2e。",
-    );
-  }
+export async function gotoApp(page: Page): Promise<void> {
+  await page.goto(APP_URL);
+  await page.waitForSelector("#root > div", { timeout: 20_000 });
 }
 
 /** Drop a PDF fixture into the app without relying on a static /samples directory. */
@@ -56,8 +51,7 @@ export async function openSample(
   fileName = "sample-cn.pdf",
   options: { waitForText?: boolean } = {},
 ): Promise<void> {
-  await page.goto("/");
-  await page.waitForSelector("#root > div", { timeout: 20_000 });
+  await gotoApp(page);
   await dropFixture(page, fileName);
   if (options.waitForText !== false) {
     await expect(page.locator('[data-page="1"] .textLayer span').first()).toBeVisible({
@@ -75,6 +69,17 @@ export async function dropSample(page: Page, fileName: string): Promise<void> {
   await dropFixture(page, fileName);
 }
 
-export function registerMockGuard(): void {
-  test.beforeAll(async ({ request }) => verifyMockProxy(request));
+/** Wait for the assistant panel entrance/geometry animations to settle. */
+export async function waitForPanelSettled(page: Page): Promise<void> {
+  const panel = page.locator("[data-assistant-panel]");
+  await expect(panel).toBeVisible();
+  await panel.evaluate(async (element) => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const running = element
+      .getAnimations()
+      .filter((animation) => animation.playState === "running");
+    await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+  });
 }

@@ -1,12 +1,11 @@
-import { expect, test } from "@playwright/test";
-import { openSample, registerMockGuard } from "./helpers";
-registerMockGuard();
+import { expect, test } from "./fixtures";
+import { openSample, waitForPanelSettled } from "./helpers";
 test("toggles floating window and sidebar modes", async ({ page }) => {
   await openSample(page);
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
   await expect(panel).toHaveAttribute("data-assistant-mode", "float");
-  await page.waitForTimeout(500);
+  await waitForPanelSettled(page);
 
   const floatBox = await panel.boundingBox();
   if (!floatBox) throw new Error("float panel missing");
@@ -15,7 +14,7 @@ test("toggles floating window and sidebar modes", async ({ page }) => {
 
   await panel.getByRole("button", { name: "侧边栏", exact: true }).click();
   await expect(panel).toHaveAttribute("data-assistant-mode", "sidebar");
-  await page.waitForTimeout(400);
+  await waitForPanelSettled(page);
   const sidebarBox = await panel.boundingBox();
   if (!sidebarBox) throw new Error("sidebar missing");
   const viewport = page.viewportSize();
@@ -31,7 +30,7 @@ test("toggles floating window and sidebar modes", async ({ page }) => {
 
   await panel.getByRole("button", { name: "悬浮窗", exact: true }).click();
   await expect(panel).toHaveAttribute("data-assistant-mode", "float");
-  await page.waitForTimeout(400);
+  await waitForPanelSettled(page);
   const back = await panel.boundingBox();
   expect(back!.width).toBeCloseTo(floatBox.width, 0);
 });
@@ -113,7 +112,7 @@ test("panel can be dragged, resized and restored after reload", async ({ page })
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
   await expect(panel).toBeVisible();
-  await page.waitForTimeout(450);
+  await waitForPanelSettled(page);
 
   const before = await panel.boundingBox();
   if (!before) throw new Error("panel has no box");
@@ -149,7 +148,7 @@ test("panel can be dragged, resized and restored after reload", async ({ page })
   // Reopen the same document after reload: geometry is restored.
   await openSample(page);
   await page.locator("[data-assistant-fab]").click();
-  await page.waitForTimeout(450);
+  await waitForPanelSettled(page);
   const restored = await page.locator("[data-assistant-panel]").boundingBox();
   expect(Math.abs((restored?.x ?? 0) - resized!.x)).toBeLessThan(12);
   expect(Math.abs((restored?.y ?? 0) - resized!.y)).toBeLessThan(12);
@@ -160,7 +159,7 @@ test("floating panel resizes from the bottom edge", async ({ page }) => {
   await page.locator("[data-assistant-fab]").click();
   const panel = page.locator("[data-assistant-panel]");
   await expect(panel).toBeVisible();
-  await page.waitForTimeout(450);
+  await waitForPanelSettled(page);
 
   const before = await panel.boundingBox();
   if (!before) throw new Error("panel has no box");

@@ -10,6 +10,8 @@
 !define LEGACY_PROG_ID "PaperReader.pdf"
 !define LEGACY_EXE_NAME "PaperReader.exe"
 !define LEGACY_CAPABILITIES "PaperReader"
+; electron-builder derived this uninstall key from the old appId cn.paperreader.app.
+!define LEGACY_ELECTRON_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\cf18e55e-e712-5ed1-bbcd-85167e8d8db1"
 
 !macro WenshuRemoveLegacyAssociations
   ; Electron-era Wenshu file association and Settings > Default apps entries.
@@ -39,13 +41,33 @@
   Delete "$SMPROGRAMS\..\${LEGACY_CAPABILITIES}.lnk"
 !macroend
 
+; An Electron installation used the same default folder and left its runtime
+; next to Wenshu.exe, plus its own uninstall entry. The new files are already
+; copied when customInstall runs; remove only the old runtime leftovers.
+!macro WenshuRemoveLegacyElectronInstall
+  DeleteRegKey HKCU "${LEGACY_ELECTRON_UNINSTALL_KEY}"
+  Delete "$INSTDIR\Uninstall Wenshu.exe"
+  Delete "$INSTDIR\uninstallerIcon.ico"
+  Delete "$INSTDIR\*.dll"
+  Delete "$INSTDIR\*.pak"
+  Delete "$INSTDIR\*.bin"
+  Delete "$INSTDIR\*.dat"
+  Delete "$INSTDIR\*.txt"
+  Delete "$INSTDIR\*.html"
+  Delete "$INSTDIR\vk_swiftshader_icd.json"
+  RMDir /r "$INSTDIR\locales"
+  RMDir /r "$INSTDIR\resources"
+!macroend
+
 !macro customInstall
   !insertmacro WenshuRemoveLegacyAssociations
   !insertmacro WenshuRemoveLegacyShortcuts
+  !insertmacro WenshuRemoveLegacyElectronInstall
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro customUnInstall
   !insertmacro WenshuRemoveLegacyAssociations
   !insertmacro WenshuRemoveLegacyShortcuts
+  !insertmacro WenshuRemoveLegacyElectronInstall
 !macroend

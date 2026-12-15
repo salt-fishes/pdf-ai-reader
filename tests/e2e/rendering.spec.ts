@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { dropFixture, openSample, registerMockGuard } from "./helpers";
-registerMockGuard();
+import { expect, test } from "./fixtures";
+import { dropFixture, openSample } from "./helpers";
 test("text layer stays aligned with the rendered page while zooming", async ({ page }) => {
   await openSample(page);
   const read = () =>
@@ -51,12 +50,18 @@ test("text layer stays aligned with the rendered page while zooming", async ({ p
   });
   expect(selection).not.toBeNull();
   if (!selection) return;
-  // Chromium's range rects follow the fallback font metrics, which differ a
-  // few pixels between Windows and the Linux CI runner. Scale the tolerance
-  // with the font size; a real zoom/transform drift is far larger than this.
+  // Chromium's range rects follow the font's ascent/descent metrics, which
+  // differ between CJK fallback fonts (Microsoft YaHei is ~1.44em tall while
+  // the span's line-height box is 1em), so allow the selection run to extend
+  // symmetrically around the glyph box. A real zoom/transform drift moves it
+  // by far more than that.
   const slack = Math.max(2, spanBox.height * 0.25);
-  expect(Math.abs(selection.top - spanBox.y)).toBeLessThan(slack);
-  expect(Math.abs(selection.height - spanBox.height)).toBeLessThan(slack);
+  expect(selection.top).toBeLessThanOrEqual(spanBox.y + slack);
+  expect(selection.height).toBeGreaterThanOrEqual(spanBox.height - slack);
+  expect(selection.height).toBeLessThanOrEqual(spanBox.height * 1.8);
+  expect(selection.top + selection.height).toBeGreaterThanOrEqual(
+    spanBox.y + spanBox.height - slack,
+  );
 });
 
 test("canvas re-renders at the new device pixel ratio after browser zoom", async ({ page }) => {

@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { dropFixture, openSample, registerMockGuard } from "./helpers";
-registerMockGuard();
+import { expect, test } from "./fixtures";
+import { dropFixture, openSample } from "./helpers";
 test("page thumbnails load and jump", async ({ page }) => {
   await openSample(page, "sample-long.pdf");
   await expect(page.locator('header [class*="pager"]')).toContainText("/ 32");
