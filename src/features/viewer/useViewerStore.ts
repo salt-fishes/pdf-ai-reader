@@ -1,10 +1,16 @@
 import { create } from "zustand";
 import {
+  activatePdf,
   closePdf,
+  deactivatePdf,
   getActiveDocument,
+  getCachedOutline,
   getOutline,
   getPageText,
+  hasCachedPdf,
   openPdf,
+  releaseAllPdfs,
+  releasePdf,
   setPageText,
   type FlatOutlineItem,
 } from "../../lib/pdf/pdf";
@@ -15,6 +21,7 @@ import {
   loadOcrIndex,
   loadOcrPage,
   loadOcrRecord,
+  loadPageMetrics,
   loadRecentBytes,
   loadRecentDocuments,
   recordRecentDocument,
@@ -30,6 +37,11 @@ import {
   isColorMode,
   type ColorMode,
 } from "../../lib/reading/color";
+import {
+  clearCachedPageMetrics,
+  deleteCachedPageMetrics,
+  setCachedPageMetrics,
+} from "./pageMetricsCache";
 
 export type NormalizedRect = { x: number; y: number; w: number; h: number };
 
@@ -98,6 +110,15 @@ export type SearchFocus = {
   at: number;
 };
 
+type CachedReading = {
+  lastPage: number;
+  scrollTop: number;
+  zoom: number;
+  fitMode: "width" | "page" | "custom";
+  colorMode: ColorMode;
+  colorIntensity: number;
+};
+
 type ViewerState = {
   docName: string;
   docHash: string;
@@ -135,6 +156,11 @@ type ViewerState = {
 
   openFile: (file: File) => Promise<string | null>;
   openRecent: (hash: string) => Promise<string | null>;
+  hasCachedDocument: (hash: string) => boolean;
+  openCachedDocument: (hash: string, name: string, reading: CachedReading) => string | null;
+  deactivateDocument: () => void;
+  releaseDocument: (hash: string) => void;
+  releaseAllDocuments: () => void;
   refreshRecent: () => Promise<void>;
   submitPassword: (password: string) => Promise<void>;
   cancelPassword: () => void;
@@ -180,6 +206,8 @@ let documentEpoch = 0;
 let pendingOpen: { file: File } | null = null;
 /** Last normalized reading position per page, used by citation jumps. */
 export const pageAnchorMemory: Record<number, number> = {};
+/** Highlights stay in memory so switching between cached tabs does not wait on IndexedDB. */
+const highlightMemory = new Map<string, Highlight[]>();
 
 function persistHighlights(hash: string, highlights: Highlight[]) {
   if (!hash) return;
@@ -190,6 +218,7 @@ const settings = loadSettings();
 const initialColorMode: ColorMode = isColorMode(settings.colorMode)
   ? settings.colorMode
   : colorModeFromTheme(settings.theme);
+type ActivePdf = NonNullable<ReturnType<typeof getActiveDocument>>;
 
 export const useViewer = create<ViewerState>((set, get) => {
   const persistDocument = () => {
@@ -213,6 +242,49 @@ export const useViewer = create<ViewerState>((set, get) => {
     saveTimer = setTimeout(persistDocument, 500);
   };
 
+  const flushSave = () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      persistDocument();
+    }
+  };
+
+  const clearDocumentState = () => {
+    for (const key of Object.keys(pageAnchorMemory)) delete pageAnchorMemory[Number(key)];
+    set({
+      docName: "",
+      docHash: "",
+      numPages: 0,
+      currentPage: 1,
+      scrollTop: 0,
+      zoom: 1,
+      colorMode: initialColorMode,
+      colorIntensity: clampIntensity(settings.colorIntensity ?? 100),
+      loading: false,
+      progress: 0,
+      error: null,
+      passwordRequired: false,
+      passwordError: null,
+      outline: [],
+      outlineBusy: false,
+      selection: null,
+      highlights: [],
+      sidebar: null,
+      scrollTarget: null,
+      focusedHighlight: null,
+      citationFocus: null,
+      citationFlash: null,
+      restoreScrollTop: null,
+      searchOpen: false,
+      searchResults: [],
+      searchBusy: false,
+      searchProgress: null,
+      searchFocus: null,
+      regionPage: null,
+    });
+  };
+
   const beginOpen = (progress: number) => {
     set({
       loading: true,
@@ -231,6 +303,26 @@ export const useViewer = create<ViewerState>((set, get) => {
     });
   };
 
+  const scheduleOutline = (pdf: ActivePdf, hash: string, mine: number) => {
+    const cached = getCachedOutline(pdf);
+    if (cached) {
+      set({ outline: cached, outlineBusy: false });
+      return;
+    }
+    set({ outline: [], outlineBusy: true });
+    void getOutline(pdf)
+      .then((outline) => {
+        if (mine === documentEpoch && get().docHash === hash) {
+          set({ outline, outlineBusy: false });
+        }
+      })
+      .catch(() => {
+        if (mine === documentEpoch && get().docHash === hash) {
+          set({ outline: [], outlineBusy: false });
+        }
+      });
+  };
+
   const loadOpenedPdf = async (
     file: File,
     bytes: ArrayBuffer,
@@ -243,14 +335,21 @@ export const useViewer = create<ViewerState>((set, get) => {
     const hash = await hashBytes(bytes);
     if (!current()) return null;
     set({ progress: 0.38 });
-    const pdf = await openPdf(bytes, password);
+    const pdf = await openPdf(bytes, password, hash);
     if (!current()) return null;
-    const [savedOcr, saved, savedHighlights] = await Promise.all([
+    const [savedOcr, saved, savedHighlights, savedMetrics] = await Promise.all([
       loadOcrRecord(hash),
       loadDocumentRecord(hash),
       loadHighlightsRecord(hash),
+      loadPageMetrics(hash),
     ]);
     if (!current()) return null;
+    if (savedMetrics && savedMetrics.sizes.length === pdf.numPages) {
+      setCachedPageMetrics(
+        hash,
+        savedMetrics.sizes.map(([width, height]) => ({ width, height })),
+      );
+    }
     if (savedOcr) {
       for (const [page, text] of Object.entries(savedOcr.pages)) {
         const pageNumber = Number(page);
@@ -275,6 +374,11 @@ export const useViewer = create<ViewerState>((set, get) => {
     const restoredColorIntensity = clampIntensity(
       saved?.colorIntensity ?? settings.colorIntensity ?? 100,
     );
+    const highlights =
+      savedHighlights?.highlights.filter(
+        (highlight) => highlight.page >= 1 && highlight.page <= pdf.numPages,
+      ) ?? [];
+    highlightMemory.set(hash, highlights);
 
     if (!current()) return null;
     for (const key of Object.keys(pageAnchorMemory)) delete pageAnchorMemory[Number(key)];
@@ -293,10 +397,7 @@ export const useViewer = create<ViewerState>((set, get) => {
       progress: 1,
       passwordRequired: false,
       passwordError: null,
-      highlights:
-        savedHighlights?.highlights.filter(
-          (highlight) => highlight.page >= 1 && highlight.page <= pdf.numPages,
-        ) ?? [],
+      highlights,
       sidebar: null,
       outline: [],
       regionPage: null,
@@ -335,15 +436,7 @@ export const useViewer = create<ViewerState>((set, get) => {
     if (!saved?.scrollTop) get().requestScroll(savedPage);
 
     if (!current()) return null;
-    set({ outlineBusy: true });
-    try {
-      const outline = await getOutline(pdf);
-      if (current()) set({ outline });
-    } catch {
-      if (current()) set({ outline: [] });
-    } finally {
-      if (current()) set({ outlineBusy: false });
-    }
+    scheduleOutline(pdf, hash, mine);
     return hash;
   };
 
@@ -453,6 +546,100 @@ export const useViewer = create<ViewerState>((set, get) => {
       }
     },
 
+    hasCachedDocument: (hash) => hasCachedPdf(hash),
+
+    openCachedDocument: (hash, name, reading) => {
+      if (!hash || !hasCachedPdf(hash)) return null;
+      flushSave();
+      const mine = ++documentEpoch;
+      pendingOpen = null;
+      const pdf = activatePdf(hash);
+      if (!pdf || mine !== documentEpoch) return null;
+      for (const key of Object.keys(pageAnchorMemory)) delete pageAnchorMemory[Number(key)];
+      const lastPage = Math.max(1, Math.min(pdf.numPages, reading.lastPage));
+      const restoreScrollTop = reading.scrollTop > 0 ? reading.scrollTop : null;
+      scrollTopMemory = reading.scrollTop;
+      const cachedOutline = getCachedOutline(pdf);
+      let highlights = highlightMemory.get(hash);
+      if (!highlights) {
+        highlights = [];
+        highlightMemory.set(hash, highlights);
+      }
+      const initialHighlights = highlights;
+      // Paint from memory immediately, then refresh from IndexedDB so highlights
+      // added in a compare window still appear without blocking the switch.
+      void loadHighlightsRecord(hash)
+        .then((record) => {
+          if (highlightMemory.get(hash) !== initialHighlights) return;
+          const loaded =
+            record?.highlights.filter(
+              (highlight) => highlight.page >= 1 && highlight.page <= pdf.numPages,
+            ) ?? [];
+          highlightMemory.set(hash, loaded);
+          if (documentEpoch === mine && get().docHash === hash) {
+            set({ highlights: loaded });
+          }
+        })
+        .catch(() => undefined);
+      set({
+        docName: name,
+        docHash: hash,
+        numPages: pdf.numPages,
+        currentPage: lastPage,
+        scrollTop: reading.scrollTop,
+        zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, reading.zoom)),
+        fitMode: reading.fitMode,
+        colorMode: reading.colorMode,
+        colorIntensity: clampIntensity(reading.colorIntensity),
+        loading: false,
+        progress: 1,
+        error: null,
+        passwordRequired: false,
+        passwordError: null,
+        highlights,
+        sidebar: null,
+        outline: cachedOutline ?? [],
+        outlineBusy: !cachedOutline,
+        selection: null,
+        scrollTarget: null,
+        focusedHighlight: null,
+        citationFocus: null,
+        citationFlash: null,
+        restoreScrollTop,
+        searchOpen: false,
+        searchResults: [],
+        searchBusy: false,
+        searchProgress: null,
+        searchFocus: null,
+        regionPage: null,
+      });
+      if (!cachedOutline) scheduleOutline(pdf, hash, mine);
+      if (!restoreScrollTop) get().requestScroll(lastPage);
+      return hash;
+    },
+
+    deactivateDocument: () => {
+      flushSave();
+      documentEpoch += 1;
+      pendingOpen = null;
+      scrollTopMemory = 0;
+      deactivatePdf();
+      clearDocumentState();
+    },
+
+    releaseDocument: (hash) => {
+      if (!hash) return;
+      highlightMemory.delete(hash);
+      deleteCachedPageMetrics(hash);
+      void releasePdf(hash);
+    },
+
+    releaseAllDocuments: () => {
+      highlightMemory.clear();
+      clearCachedPageMetrics();
+      void releaseAllPdfs();
+    },
+
     refreshRecent: async () => {
       const records = await loadRecentDocuments().catch(() => []);
       set({
@@ -511,45 +698,13 @@ export const useViewer = create<ViewerState>((set, get) => {
     },
 
     closeDocument: async () => {
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
-        persistDocument();
-      }
+      flushSave();
       const mine = ++documentEpoch;
       pendingOpen = null;
       scrollTopMemory = 0;
       await closePdf();
       if (mine !== documentEpoch) return;
-      for (const key of Object.keys(pageAnchorMemory)) delete pageAnchorMemory[Number(key)];
-      set({
-        docName: "",
-        docHash: "",
-        numPages: 0,
-        currentPage: 1,
-        scrollTop: 0,
-        zoom: 1,
-        colorMode: initialColorMode,
-        colorIntensity: clampIntensity(settings.colorIntensity ?? 100),
-        loading: false,
-        progress: 0,
-        error: null,
-        passwordRequired: false,
-        passwordError: null,
-        outline: [],
-        selection: null,
-        highlights: [],
-        sidebar: null,
-        scrollTarget: null,
-        focusedHighlight: null,
-        citationFocus: null,
-        citationFlash: null,
-        restoreScrollTop: null,
-        searchOpen: false,
-        searchResults: [],
-        searchFocus: null,
-        regionPage: null,
-      });
+      clearDocumentState();
     },
 
     setCurrentPage: (page) => {
@@ -648,13 +803,19 @@ export const useViewer = create<ViewerState>((set, get) => {
         source: page.source ?? selection.source,
         createdAt: now + index,
       }));
-      set({ highlights: [...get().highlights, ...highlights] });
-      persistHighlights(get().docHash, get().highlights);
+      const next = [...get().highlights, ...highlights];
+      const hash = get().docHash;
+      if (hash) highlightMemory.set(hash, next);
+      set({ highlights: next });
+      persistHighlights(hash, next);
     },
 
     removeHighlight: (id) => {
-      set({ highlights: get().highlights.filter((item) => item.id !== id) });
-      persistHighlights(get().docHash, get().highlights);
+      const next = get().highlights.filter((item) => item.id !== id);
+      const hash = get().docHash;
+      if (hash) highlightMemory.set(hash, next);
+      set({ highlights: next });
+      persistHighlights(hash, next);
     },
 
     toggleSidebar: (panel) => set({ sidebar: get().sidebar === panel ? null : panel }),

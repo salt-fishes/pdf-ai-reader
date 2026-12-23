@@ -93,6 +93,40 @@ test("PDF tabs keep independent reading state and release inactive pages", async
   );
 });
 
+test("switching back to a loaded tab reuses the cached document", async ({ page }) => {
+  await openSample(page, "sample-long.pdf");
+  await dropFixture(page, "sample-small.pdf");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.locator('[data-page="1"] .textLayer span').first()).toBeVisible();
+
+  await page.evaluate(() => {
+    document.body.dataset.probeFileReads = "0";
+    document.body.dataset.probeLoading = "0";
+    const original = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      document.body.dataset.probeFileReads = String(
+        Number(document.body.dataset.probeFileReads || "0") + 1,
+      );
+      return original.call(this);
+    };
+    const observer = new MutationObserver(() => {
+      if (document.body.textContent?.includes("正在解析文档")) {
+        document.body.dataset.probeLoading = "1";
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
+  await page.getByRole("tab", { name: /sample-long\.pdf/ }).click();
+  await expect(page.locator('[data-page="1"] .textLayer span').first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: /sample-long\.pdf/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(await page.evaluate(() => document.body.dataset.probeFileReads)).toBe("0");
+  expect(await page.evaluate(() => document.body.dataset.probeLoading)).toBe("0");
+});
+
 test("tab close buttons work and every open tab stays reachable", async ({ page }) => {
   await openSample(page, "sample-small.pdf");
   for (const file of [

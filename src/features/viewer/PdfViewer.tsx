@@ -9,6 +9,11 @@ import { useSystemDark } from "../appearance/useSystemDark";
 import { useOcr } from "../ocr/useOcrStore";
 import { useTabs } from "../tabs/useTabStore";
 import { pageAnchorMemory, useViewer } from "./useViewerStore";
+import {
+  getCachedPageMetrics,
+  setCachedPageMetrics,
+  type CachedPageSize,
+} from "./pageMetricsCache";
 import { PageView } from "./PageView";
 import styles from "./PdfViewer.module.css";
 
@@ -20,6 +25,8 @@ const PADDING_TOP = 28;
 const OVERSCAN = 1600;
 const RENDER_OVERSCAN = 520;
 const MAX_MOUNTED_PAGES = 8;
+const DEFAULT_SIZE_HINT = { width: 612, height: 792 };
+const EMPTY_SIZES: CachedPageSize[] = [];
 
 function pageOfNode(node: Node): HTMLElement | null {
   const element =
@@ -144,9 +151,21 @@ export function PdfViewer() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const scrollRaf = useRef(0);
-  const [sizeHint, setSizeHint] = useState({ width: 612, height: 792 });
-  const [pageSizes, setPageSizes] = useState<Array<{ width: number; height: number }>>([]);
-  const pageSizesRef = useRef<Array<{ width: number; height: number }>>([]);
+  const sizeHint = DEFAULT_SIZE_HINT;
+  const [metricState, setMetricState] = useState<{ hash: string; sizes: CachedPageSize[] }>({
+    hash: "",
+    sizes: [],
+  });
+  const memorySizes = docHash ? getCachedPageMetrics(docHash) : undefined;
+  const pageSizes =
+    docHash && metricState.hash === docHash && metricState.sizes.length === numPages
+      ? metricState.sizes
+      : docHash && memorySizes && memorySizes.length === numPages
+        ? memorySizes
+        : EMPTY_SIZES;
+  const pageSizesRef = useRef<CachedPageSize[]>(pageSizes);
+  pageSizesRef.current = pageSizes;
+  const layoutHashRef = useRef(docHash);
   const pendingShift = useRef(0);
   const lastScrollTarget = useRef(0);
   const wheelPointerY = useRef<number | null>(null);
@@ -156,12 +175,16 @@ export function PdfViewer() {
     viewportY: number;
   } | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const [scrollTop, setScrollTop] = useState(0);
+  const [scrollState, setScrollState] = useState<{ hash: string; top: number }>({
+    hash: "",
+    top: 0,
+  });
+  const scrollTop = scrollState.hash === docHash ? scrollState.top : useViewer.getState().scrollTop;
 
-  const applyPageSizes = useCallback((next: Array<{ width: number; height: number }>) => {
+  const applyPageSizes = useCallback((hash: string, next: CachedPageSize[]) => {
     const previous = pageSizesRef.current;
-    if (previous.length === next.length && viewportRef.current) {
-      const index = Math.max(0, useViewer.getState().currentPage - 1);
+    if (layoutHashRef.current === hash && previous.length === next.length && viewportRef.current) {
+      const index = Math.max(0, Math.min(next.length - 1, useViewer.getState().currentPage - 1));
       const scale = useViewer.getState().zoom * PDF_TO_CSS_UNITS;
       let delta = 0;
       for (let i = 0; i < index; i += 1) {
@@ -169,8 +192,9 @@ export function PdfViewer() {
       }
       if (delta !== 0) pendingShift.current += delta;
     }
+    layoutHashRef.current = hash;
     pageSizesRef.current = next;
-    setPageSizes(next);
+    setMetricState({ hash, sizes: next });
   }, []);
 
   useEffect(() => {
@@ -183,45 +207,46 @@ export function PdfViewer() {
     useOcr.getState().reset(docHash);
   }, [docHash]);
 
-  // Load cached page sizes first, then measure the rest in small background
-  // batches. The prefix sums feed both virtualization and exact jumps.
+  // A closed document clears the local scroll state, so reopening the same
+  // file later starts from the freshly restored position instead of a stale one.
   useEffect(() => {
-    const viewport = viewportRef.current;
-    if (viewport) {
-      viewport.scrollTop = 0;
-      setScrollTop(0);
-      setViewportHeight(viewport.clientHeight);
-    }
+    if (docHash) return;
+    setScrollState((current) =>
+      current.hash === "" && current.top === 0 ? current : { hash: "", top: 0 },
+    );
+  }, [docHash]);
+
+  // Page sizes already known in memory are used before paint when switching
+  // tabs. Otherwise load the IndexedDB cache, then measure the rest in small
+  // background batches so the prefix sums and jumps use real heights.
+  useEffect(() => {
     if (!docHash || !numPages) {
-      pageSizesRef.current = [];
-      setPageSizes([]);
+      pageSizesRef.current = EMPTY_SIZES;
+      setMetricState({ hash: "", sizes: [] });
+      return;
+    }
+    const cached = getCachedPageMetrics(docHash);
+    if (cached && cached.length === numPages) {
+      pageSizesRef.current = cached;
       return;
     }
     const pdf = getActiveDocument();
     if (!pdf) return;
 
     let alive = true;
-    const uniform = Array.from({ length: numPages }, () => ({
-      width: sizeHint.width,
-      height: sizeHint.height,
-    }));
-    pageSizesRef.current = uniform;
-    setPageSizes(uniform);
-
     void (async () => {
-      const first = await getPageSize(pdf, 1).catch(() => sizeHint);
+      const first = await getPageSize(pdf, 1).catch(() => DEFAULT_SIZE_HINT);
       if (!alive) return;
-      setSizeHint(first);
-      let sizes = uniform.map(() => ({ ...first }));
-
-      const cached = await loadPageMetrics(docHash).catch(() => null);
+      const sizes = Array.from({ length: numPages }, () => ({ ...first }));
+      const loaded = await loadPageMetrics(docHash).catch(() => null);
       if (!alive) return;
-      if (cached && cached.sizes.length === numPages) {
-        sizes = cached.sizes.map(([width, height]) => ({ width, height }));
-        applyPageSizes(sizes);
+      if (loaded && loaded.sizes.length === numPages) {
+        const next = loaded.sizes.map(([width, height]) => ({ width, height }));
+        setCachedPageMetrics(docHash, next);
+        applyPageSizes(docHash, next);
         return;
       }
-      applyPageSizes(sizes);
+      applyPageSizes(docHash, sizes);
 
       const measured = sizes.slice();
       for (let start = 0; start < numPages; start += 8) {
@@ -236,10 +261,13 @@ export function PdfViewer() {
         for (let index = 0; index < chunk.length; index += 1) {
           measured[start + index] = chunk[index];
         }
-        applyPageSizes(measured.slice());
+        applyPageSizes(docHash, measured.slice());
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       if (alive) {
+        const finalSizes = measured.map((size) => ({ ...size }));
+        setCachedPageMetrics(docHash, finalSizes);
+        applyPageSizes(docHash, finalSizes);
         void savePageMetrics({
           hash: docHash,
           sizes: measured.map((size) => [size.width, size.height]),
@@ -250,9 +278,6 @@ export function PdfViewer() {
     return () => {
       alive = false;
     };
-    // sizeHint is only the first-paint placeholder; depending on it would restart
-    // the whole measurement loop after setSizeHint(first).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docHash, numPages, applyPageSizes]);
 
   const scale = zoom * PDF_TO_CSS_UNITS;
@@ -371,6 +396,18 @@ export function PdfViewer() {
   }, [docHash]);
 
   useLayoutEffect(() => {
+    layoutHashRef.current = docHash;
+    pendingShift.current = 0;
+  }, [docHash]);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !docHash) return;
+    const target = useViewer.getState().scrollTop;
+    if (Math.abs(viewport.scrollTop - target) >= 1) viewport.scrollTop = target;
+  }, [docHash, loading, numPages]);
+
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !pendingShift.current) return;
     viewport.scrollTop += pendingShift.current;
@@ -438,7 +475,7 @@ export function PdfViewer() {
       scrollRaf.current = requestAnimationFrame(() => {
         scrollRaf.current = 0;
         const top = viewport.scrollTop;
-        setScrollTop(top);
+        setScrollState({ hash: docHash, top });
         const { prefix, itemHeights } = layoutRef.current;
         const n = itemHeights.length;
         let best = 1;
@@ -525,17 +562,16 @@ export function PdfViewer() {
       clearRestoreScroll();
     };
     const timer = setTimeout(stop, 1200);
-    const onUserScroll = () => {
-      if (Math.abs(viewport.scrollTop - restoreScrollTop) > 4) stop();
-    };
-    viewport.addEventListener("wheel", onUserScroll, { passive: true, once: true });
-    viewport.addEventListener("touchstart", onUserScroll, { passive: true, once: true });
+    // Any explicit scroll gesture takes over immediately; restoring must never
+    // compete with a reader who starts moving the page right after a switch.
+    viewport.addEventListener("wheel", stop, { passive: true, once: true });
+    viewport.addEventListener("touchstart", stop, { passive: true, once: true });
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       observer?.disconnect();
-      viewport.removeEventListener("wheel", onUserScroll);
-      viewport.removeEventListener("touchstart", onUserScroll);
+      viewport.removeEventListener("wheel", stop);
+      viewport.removeEventListener("touchstart", stop);
     };
   }, [restoreScrollTop, docHash, clearRestoreScroll]);
 

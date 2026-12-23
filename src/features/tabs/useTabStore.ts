@@ -84,6 +84,20 @@ export const useTabs = create<TabState>((set, get) => {
     }));
   };
 
+  const tabHash = (tab: PdfTab) =>
+    tab.docHash ??
+    (tab.source.kind === "recent"
+      ? tab.source.hash
+      : tab.source.kind === "relink"
+        ? tab.source.previousHash
+        : undefined);
+
+  const releaseIfUnused = (hash?: string) => {
+    if (!hash) return;
+    const stillUsed = get().tabs.some((item) => tabHash(item) === hash);
+    if (!stillUsed) useViewer.getState().releaseDocument(hash);
+  };
+
   const captureTab = (id: string) => {
     const tab = get().tabs.find((item) => item.id === id);
     const viewer = useViewer.getState();
@@ -132,7 +146,7 @@ export const useTabs = create<TabState>((set, get) => {
         ),
       }));
       useViewer.getState().flushPosition();
-      await useViewer.getState().closeDocument();
+      useViewer.getState().deactivateDocument();
       if (mine !== activationEpoch) return;
       pickPdfFile((file) => get().relinkTab(id, file));
       return;
@@ -148,15 +162,43 @@ export const useTabs = create<TabState>((set, get) => {
 
     if (state.activeTabId && state.activeTabId !== id) captureTab(state.activeTabId);
     const mine = ++activationEpoch;
+    useViewer.getState().flushPosition();
+
+    const cachedHash =
+      tab.loadedOnce && tab.docHash && useViewer.getState().hasCachedDocument(tab.docHash)
+        ? tab.docHash
+        : null;
+    if (cachedHash) {
+      set((current) => ({
+        activeTabId: id,
+        tabs: current.tabs.map((item) =>
+          item.id === id ? { ...item, status: "ready", lastActivatedAt: Date.now() } : item,
+        ),
+      }));
+      const hash = useViewer.getState().openCachedDocument(cachedHash, tab.name, tab.reading);
+      if (hash && mine === activationEpoch) {
+        const pages = useViewer.getState().numPages;
+        patchTab(id, {
+          docHash: hash,
+          pages,
+          reading: {
+            ...tab.reading,
+            lastPage: Math.max(1, Math.min(pages, tab.reading.lastPage)),
+          },
+          status: "ready",
+        });
+        return;
+      }
+      if (mine !== activationEpoch) return;
+    }
+
+    useViewer.getState().deactivateDocument();
     set((current) => ({
       activeTabId: id,
       tabs: current.tabs.map((item) =>
         item.id === id ? { ...item, status: "loading", lastActivatedAt: Date.now() } : item,
       ),
     }));
-
-    useViewer.getState().flushPosition();
-    await useViewer.getState().closeDocument();
     if (mine !== activationEpoch) return;
 
     let hash: string | null = null;
@@ -255,6 +297,7 @@ export const useTabs = create<TabState>((set, get) => {
       activationEpoch += 1;
       set({ tabs: [], activeTabId: null });
       await useViewer.getState().closeDocument();
+      useViewer.getState().releaseAllDocuments();
       if (!compareWindow) saveTabSnapshot([], null);
     },
 
@@ -326,10 +369,13 @@ export const useTabs = create<TabState>((set, get) => {
       const state = get();
       const index = state.tabs.findIndex((tab) => tab.id === id);
       if (index < 0) return;
+      const closed = state.tabs[index];
+      const closedHash = tabHash(closed);
       if (state.activeTabId === id) captureTab(id);
       const remaining = state.tabs.filter((item) => item.id !== id);
       if (state.activeTabId !== id) {
         set({ tabs: remaining });
+        releaseIfUnused(closedHash);
         return;
       }
 
@@ -339,6 +385,7 @@ export const useTabs = create<TabState>((set, get) => {
       set({ tabs: remaining, activeTabId: next?.id ?? null });
       await useViewer.getState().closeDocument();
       if (mine !== activationEpoch) return;
+      releaseIfUnused(closedHash);
       if (next) await get().activateTab(next.id);
     },
 

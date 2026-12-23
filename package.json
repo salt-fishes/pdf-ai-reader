@@ -1,7 +1,7 @@
 {
   "name": "pdf-ai-reader",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.16.1",
   "type": "module",
   "description": "Wenshu, a local-first PDF reader with reading and conversation on one page",
   "license": "MIT",

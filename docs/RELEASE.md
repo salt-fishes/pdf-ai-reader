@@ -2,7 +2,7 @@
 
 ## 版本策略
 
-- 当前目标版本：`0.16.0`；下一版继续处理 `[Unreleased]` 中的产品化项。
+- 当前目标版本：`0.16.1`；下一版继续处理 `[Unreleased]` 中的产品化项。
 - SemVer：`MAJOR.MINOR.PATCH`。0.x 阶段 minor 加功能，patch 修问题。
 - `package.json` 与 `mygo.config.ts` 的 `version` 必须一致，`package-lock.json` 跟着 `package.json` 更新；`npm run check:version -- X.Y.Z` 会同时校验两处。
 - tag 格式 `vX.Y.Z`，使用 annotated tag；预发布用 `vX.Y.Z-rc.1` 并标记 pre-release。
@@ -45,11 +45,11 @@ npm run test:e2e
 ## 发布
 
 ```bash
-npm version 0.16.0 --no-git-tag-version
-# 同步 mygo.config.ts 的 version，并更新 CHANGELOG 的 [0.16.0] 段
-npm run check:version -- 0.16.0
-git add -A && git commit -m "release: v0.16.0"
-git tag -a v0.16.0 -m "文疏 v0.16.0"
+npm version 0.16.1 --no-git-tag-version
+# 同步 mygo.config.ts 的 version，并更新 CHANGELOG 的 [0.16.1] 段
+npm run check:version -- 0.16.1
+git add -A && git commit -m "release: v0.16.1"
+git tag -a v0.16.1 -m "文疏 v0.16.1"
 git push origin main --tags
 ```
 

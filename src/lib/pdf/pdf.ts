@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { installFontFaceAdvanceFix } from "./fontFaceFix";
 
 export const PDF_ASSETS = {
   cMapUrl: "/pdfjs/cmaps/",
@@ -17,16 +18,27 @@ let pdfjs: Pdfjs | null = null;
 
 async function loadPdfjs(): Promise<Pdfjs> {
   if (!pdfjs) {
+    installFontFaceAdvanceFix();
     pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
   }
   return pdfjs;
 }
 
-let session: {
+type PdfSession = {
   doc: PDFDocumentProxy;
   task: LoadingTask;
-} | null = null;
+  size: number;
+};
+
+// Keep recently used documents parsed so tab switches only restore the view
+// instead of reading, hashing and parsing the file again. Cap both count and
+// source bytes so a handful of large PDFs cannot grow memory without bound.
+const MAX_CACHED_DOCUMENTS = 6;
+const MAX_CACHED_SOURCE_BYTES = 256 * 1024 * 1024;
+const sessions = new Map<string, PdfSession>();
+let activeSession: PdfSession | null = null;
+let activeKey: string | null = null;
 
 let generation = 0;
 
@@ -47,10 +59,85 @@ function clearDocumentCaches(doc: PDFDocumentProxy) {
 }
 
 export function getActiveDocument(): PDFDocumentProxy | null {
-  return session?.doc ?? null;
+  return activeSession?.doc ?? null;
 }
 
-export async function openPdf(bytes: ArrayBuffer, password?: string): Promise<PDFDocumentProxy> {
+export function hasCachedPdf(hash: string): boolean {
+  return Boolean(hash) && sessions.has(hash);
+}
+
+/** Make an already parsed document active without reparsing its bytes. */
+export function activatePdf(hash: string): PDFDocumentProxy | null {
+  const existing = sessions.get(hash);
+  if (!existing) return null;
+  generation += 1;
+  sessions.delete(hash);
+  sessions.set(hash, existing);
+  activeSession = existing;
+  activeKey = hash;
+  return existing.doc;
+}
+
+/** Clear the visible document pointer while keeping parsed documents cached. */
+export function deactivatePdf(): void {
+  generation += 1;
+  activeSession = null;
+  activeKey = null;
+}
+
+function destroySession(target: PdfSession) {
+  clearDocumentCaches(target.doc);
+  target.task.destroy().catch(() => {});
+}
+
+function evictCachedPdfs() {
+  let totalBytes = 0;
+  for (const cached of sessions.values()) totalBytes += cached.size;
+  for (const [key, cached] of sessions) {
+    if (sessions.size <= MAX_CACHED_DOCUMENTS && totalBytes <= MAX_CACHED_SOURCE_BYTES) break;
+    if (key === activeKey) continue;
+    sessions.delete(key);
+    totalBytes -= cached.size;
+    destroySession(cached);
+  }
+}
+
+export async function releasePdf(hash: string): Promise<void> {
+  const target = sessions.get(hash);
+  if (!target) return;
+  sessions.delete(hash);
+  if (activeSession === target) {
+    activeSession = null;
+    activeKey = null;
+  }
+  clearDocumentCaches(target.doc);
+  await target.task.destroy().catch(() => undefined);
+}
+
+export async function releaseAllPdfs(): Promise<void> {
+  generation += 1;
+  const all = new Set<PdfSession>(sessions.values());
+  if (activeSession) all.add(activeSession);
+  sessions.clear();
+  activeSession = null;
+  activeKey = null;
+  await Promise.all(
+    [...all].map((item) => {
+      clearDocumentCaches(item.doc);
+      return item.task.destroy().catch(() => undefined);
+    }),
+  );
+}
+
+export async function openPdf(
+  bytes: ArrayBuffer,
+  password?: string,
+  cacheKey?: string,
+): Promise<PDFDocumentProxy> {
+  if (cacheKey) {
+    const cached = activatePdf(cacheKey);
+    if (cached) return cached;
+  }
   const mine = ++generation;
   const { getDocument } = await loadPdfjs();
   const loadingTask = getDocument({
@@ -89,22 +176,45 @@ export async function openPdf(bytes: ArrayBuffer, password?: string): Promise<PD
     loadingTask.destroy().catch(() => {});
     throw new DOMException("Superseded by a newer document", "AbortError");
   }
-  if (session) {
-    clearDocumentCaches(session.doc);
-    session.task.destroy().catch(() => {});
+  const next: PdfSession = { doc, task: loadingTask, size: bytes.byteLength };
+  const previousActive = activeSession;
+  const previousKey = activeKey;
+  if (cacheKey) {
+    const existing = sessions.get(cacheKey);
+    if (existing && existing.doc !== doc) {
+      destroySession(next);
+      activatePdf(cacheKey);
+      return existing.doc;
+    }
+    sessions.delete(cacheKey);
+    sessions.set(cacheKey, next);
+    activeSession = next;
+    activeKey = cacheKey;
+  } else {
+    activeSession = next;
+    activeKey = null;
   }
-  session = { doc, task: loadingTask };
+  if (
+    previousActive &&
+    previousActive !== next &&
+    !(previousKey && sessions.get(previousKey) === previousActive)
+  ) {
+    destroySession(previousActive);
+  }
+  evictCachedPdfs();
   return doc;
 }
 
 export async function closePdf(): Promise<void> {
   generation += 1;
-  const current = session;
-  session = null;
-  if (current) {
-    clearDocumentCaches(current.doc);
-    await current.task.destroy().catch(() => {});
-  }
+  const current = activeSession;
+  const key = activeKey;
+  activeSession = null;
+  activeKey = null;
+  if (!current) return;
+  if (key && sessions.get(key) === current) sessions.delete(key);
+  clearDocumentCaches(current.doc);
+  await current.task.destroy().catch(() => undefined);
 }
 
 export async function getPage(pdf: PDFDocumentProxy, pageNumber: number): Promise<PDFPageProxy> {
@@ -454,7 +564,33 @@ export type FlatOutlineItem = {
   depth: number;
 };
 
+const outlineResults = new WeakMap<PDFDocumentProxy, FlatOutlineItem[]>();
+const outlinePending = new WeakMap<PDFDocumentProxy, Promise<FlatOutlineItem[]>>();
+
+export function getCachedOutline(pdf: PDFDocumentProxy): FlatOutlineItem[] | null {
+  return outlineResults.get(pdf) ?? null;
+}
+
 export async function getOutline(pdf: PDFDocumentProxy): Promise<FlatOutlineItem[]> {
+  const cached = outlineResults.get(pdf);
+  if (cached) return cached;
+  const running = outlinePending.get(pdf);
+  if (running) return running;
+  const pending = computeOutline(pdf)
+    .then((items) => {
+      outlineResults.set(pdf, items);
+      outlinePending.delete(pdf);
+      return items;
+    })
+    .catch((error) => {
+      outlinePending.delete(pdf);
+      throw error;
+    });
+  outlinePending.set(pdf, pending);
+  return pending;
+}
+
+async function computeOutline(pdf: PDFDocumentProxy): Promise<FlatOutlineItem[]> {
   const raw = await pdf.getOutline();
   if (!raw) return [];
   const flat: FlatOutlineItem[] = [];
