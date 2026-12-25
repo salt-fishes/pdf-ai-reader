@@ -64,6 +64,58 @@ test("text layer stays aligned with the rendered page while zooming", async ({ p
   );
 });
 
+test("mixed-size pages render at the canvas ratio of their displayed size", async ({ page }) => {
+  await openSample(page, "sample-mixed.pdf");
+  const input = page.locator('header input[class*="pageInput"]');
+  for (const target of [2, 3, 4, 5]) {
+    await input.fill(String(target));
+    await input.press("Enter");
+    const pageElement = page.locator(`[data-page="${target}"]`);
+    await expect(pageElement.locator(".textLayer span").first()).toBeAttached({ timeout: 15_000 });
+    const mismatch = () =>
+      pageElement.evaluate((element) => {
+        const canvas = element.querySelector("canvas");
+        if (!canvas || !canvas.width || !canvas.height) return 1;
+        const rect = canvas.getBoundingClientRect();
+        const expected = Math.max(
+          1,
+          Math.min(
+            window.devicePixelRatio || 1,
+            4,
+            Math.sqrt(2 ** 25 / (rect.width * rect.height)),
+          ),
+        );
+        return (
+          Math.abs(canvas.width / rect.width - expected) / expected +
+          Math.abs(canvas.height / rect.height - expected) / expected
+        );
+      });
+    await expect.poll(mismatch, { timeout: 10_000 }).toBeLessThan(0.02);
+  }
+});
+
+test("text clipped by a Form XObject BBox is excluded from the text layer", async ({ page }) => {
+  await openSample(page, "form-clip.pdf");
+  const layer = page.locator('[data-page="1"] .textLayer');
+  await expect(layer).toContainText("Direct page text");
+  await expect(layer).toContainText("Visible clipped line");
+  await expect(layer).not.toContainText("Hidden outside clip");
+  await expect(layer).not.toContainText("Hidden right of clip");
+
+  const selected = await page.evaluate(() => {
+    const layerElement = document.querySelector('[data-page="1"] .textLayer');
+    if (!layerElement) return "";
+    const range = document.createRange();
+    range.selectNodeContents(layerElement);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return selection?.toString() ?? "";
+  });
+  expect(selected).toContain("Visible clipped line");
+  expect(selected).not.toContain("Hidden");
+});
+
 test("canvas re-renders at the new device pixel ratio after browser zoom", async ({ page }) => {
   await openSample(page);
   const canvas = page.locator('[data-page="1"] canvas');

@@ -2,7 +2,7 @@
 
 ## 版本策略
 
-- 当前目标版本：`0.16.1`；下一版继续处理 `[Unreleased]` 中的产品化项。
+- 当前目标版本：`0.16.2`；下一版继续处理 `[Unreleased]` 中的产品化项。
 - SemVer：`MAJOR.MINOR.PATCH`。0.x 阶段 minor 加功能，patch 修问题。
 - `package.json` 与 `mygo.config.ts` 的 `version` 必须一致，`package-lock.json` 跟着 `package.json` 更新；`npm run check:version -- X.Y.Z` 会同时校验两处。
 - tag 格式 `vX.Y.Z`，使用 annotated tag；预发布用 `vX.Y.Z-rc.1` 并标记 pre-release。
@@ -29,6 +29,7 @@ npm run test:e2e
 手工回归：
 
 - 打开 `sample-cn.pdf`：文字层、搜索、高亮、引用回跳。
+- 混合尺寸文档翻到不同页面后，画布分辨率与显示尺寸一致，文字不发虚。
 - 密码 PDF、最近文档、混合页面。
 - OCR：首次下载运行时组件（`wenshu-ocr-v<version>-win-x64.zip` + `SHA256SUMS.txt`）、tiny 直接可用、small/medium 切换先询问、取消后 active model 不变、自定义镜像可测试/保存/恢复默认、修复组件后仍可识别。
 - 隐私/关于：版本、commit、构建日期来自构建注入；运行状态可重新检测；“复制运行信息”不含 Key。
@@ -45,11 +46,11 @@ npm run test:e2e
 ## 发布
 
 ```bash
-npm version 0.16.1 --no-git-tag-version
-# 同步 mygo.config.ts 的 version，并更新 CHANGELOG 的 [0.16.1] 段
-npm run check:version -- 0.16.1
-git add -A && git commit -m "release: v0.16.1"
-git tag -a v0.16.1 -m "文疏 v0.16.1"
+npm version 0.16.2 --no-git-tag-version
+# 同步 mygo.config.ts 的 version，并更新 CHANGELOG 的 [0.16.2] 段
+npm run check:version -- 0.16.2
+git add -A && git commit -m "release: v0.16.2"
+git tag -a v0.16.2 -m "文疏 v0.16.2"
 git push origin main --tags
 ```
 

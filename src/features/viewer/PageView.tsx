@@ -546,8 +546,12 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint, systemDark }: Props
           text.replaceChildren();
 
           const rect = canvas.getBoundingClientRect();
-          const cssWidth = rect.width || viewport.width;
-          const cssHeight = rect.height || viewport.height;
+          // A cached layout or the first measured page can change the CSS box
+          // after an earlier render. Re-render at the new box so the canvas
+          // backing store always matches its displayed size (stretching it is
+          // what makes text look soft).
+          const cssWidth = rect.width || size.width * zoom * PDF_TO_CSS_UNITS;
+          const cssHeight = rect.height || size.height * zoom * PDF_TO_CSS_UNITS;
           const ratio = renderPixelRatio(pixelRatio, cssWidth, cssHeight);
           const width = Math.max(1, Math.round(cssWidth * ratio));
           const height = Math.max(1, Math.round(cssHeight * ratio));
@@ -643,7 +647,7 @@ function PageViewBase({ pageNumber, zoom, visible, sizeHint, systemDark }: Props
         // already finished
       }
     };
-  }, [pageNumber, zoom, visible, paint, pixelRatio, systemDark]);
+  }, [pageNumber, zoom, visible, paint, pixelRatio, systemDark, size.width, size.height]);
 
   const rects = highlights;
   const showOcrLayer =

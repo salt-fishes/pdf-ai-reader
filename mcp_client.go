@@ -28,11 +28,11 @@ var defaultHTTPClient = &http.Client{Transport: netproxy.Transport()}
 
 // appVersion is set from mygo.App.Version at startup and identifies this
 // client to MCP servers and the update check.
-var appVersion = "0.16.1"
+var appVersion = "0.16.2"
 
 func clientVersion() string {
 	if appVersion == "" {
-		return "0.16.1"
+		return "0.16.2"
 	}
 	return appVersion
 }

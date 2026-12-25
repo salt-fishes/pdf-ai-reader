@@ -10,6 +10,9 @@ playwright-report
 *.tsbuildinfo
 coverage
 
+# Generated from pdfjs-dist by scripts/build-pdf-worker.mjs.
+public/pdfjs/pdf.worker.patched.js
+
 eslint-report.json
 
 release-notes.md

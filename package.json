@@ -1,7 +1,7 @@
 {
   "name": "pdf-ai-reader",
   "private": true,
-  "version": "0.16.1",
+  "version": "0.16.2",
   "type": "module",
   "description": "Wenshu, a local-first PDF reader with reading and conversation on one page",
   "license": "MIT",
@@ -19,11 +19,11 @@
   ],
   "scripts": {
     "dev": "mygo dev",
-    "dev:web": "vite",
+    "dev:web": "node scripts/build-pdf-worker.mjs && vite",
     "generate": "mygo generate",
     "build": "mygo build",
     "build:win": "mygo build -platform windows/amd64 && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fix-integrity.ps1",
-    "build:web": "tsc -b && vite build",
+    "build:web": "node scripts/build-pdf-worker.mjs && tsc -b && vite build",
     "package:ocr-pack": "node scripts/package-ocr-pack.mjs",
     "preview": "vite preview",
     "test": "vitest run",
