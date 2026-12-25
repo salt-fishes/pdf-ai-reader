@@ -43,11 +43,11 @@
     "pdf:lite": "python scripts/optimize-heavy-pdf.py"
   },
   "dependencies": {
-    "@lobehub/icons-static-svg": "1.102.0",
+    "@lobehub/icons-static-svg": "1.107.0",
     "idb-keyval": "6.3.0",
     "katex": "0.19.1",
-    "lucide": "1.73.0",
-    "mygo-runtime": "1.0.0-beta.12",
+    "lucide": "1.95.0",
+    "mygo-runtime": "1.0.0-beta.14",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -55,7 +55,7 @@
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
     "remark-math": "^6.0.0",
-    "zustand": "5.1.0"
+    "zustand": "5.1.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
